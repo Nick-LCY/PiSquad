@@ -30,7 +30,7 @@
 
 > **⚠️ 已废弃（0.2.1）**：bash bootstrap 已在 0.2.1 移除。当前唯一安装入口为 `npm i -g @nicklin/pisquad`。`curl | bash` 不再受支持。
 4. **仓库结构**：**根目录即 npm 包根**——`src/` `dist/` `package.json` `tsconfig.json` `tsup.config.ts` `.npmignore` 都在根；`assets/` 保持原位（在根）
-5. **assets 内嵌**：`assets/` 打包进 npm 包本体，install / upgrade 都从**包内资源**拷贝，**不再运行时 curl GitHub tarball**；CLI 版本 = assets 版本
+5. **assets 内嵌**：`assets/` 打包进 npm 包本体，install / upgrade 都从**包内资源**拷贝，**不再运行时 curl GitHub tarball**；CLI 版本与 assets 版本**分别记录、彼此独立**（同一次发布可同号，如 0.3.2；见第 7 条）
 6. **技术栈**：`commander`（命令分发）+ `@inquirer/prompts`（交互 checkbox / select）+ `picocolors`（彩色）+ `tsup`（打包）；Node ≥ 18
 7. **CLI 版本 vs assets 版本分离**：`state.json` 同时记录 `cliVersion`（工具版本，来自 `package.json#version`）和 `version`（assets 内容版本，来自包内 `assets/.pi/assets-version.txt`）
 8. **upgrade 安全机制**：项目里记 `<target>/.pi/.pisquad/state.json`；upgrade 时用 sha256 diff 检测用户改过的文件；**覆盖前先 tar.gz 备份到 `<target>/.pi/.pisquad/backups/`**；旧版已安装时 install 拒绝覆盖式安装、强制走 upgrade
@@ -72,5 +72,5 @@
 
 - 本 ADR 与 [[conventions/install-state.md]] 同步落地
 - PRD [[prds/pisquad-cli.md]] 是拆任务的依据
-- 14 个任务文件落地在 `tasks/pisquad-cli/`，分阶段映射
-- 看板 [[current-state.md]] 新增 `pisquad-cli` 分组
+- 15 个任务文件落地在 `tasks/pisquad-cli/`，分阶段映射（阶段划分见 [[prds/pisquad-cli.md]]）
+- 进度看板 [[current-state.md]]；逐版本记录见 [[release-history.md]]

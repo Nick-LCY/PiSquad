@@ -7,6 +7,7 @@
 | 领域 | 何时来查 | 入口 |
 |------|---------|------|
 | 当前状态 | 开始任何工作前，先了解进度 / TODO | [[current-state.md]] |
+| 发布历史 | 回溯某个版本的能力演进与验证记录 | [[release-history.md]] |
 | 架构 | 理解系统设计、查看架构决策 (ADR) | [[architecture/README.md]] |
 | 约定 | 编码、提交、命名等规范 | [[conventions/README.md]] |
 | 词汇表 | 统一文档库术语含义 | [[glossary.md]] |
@@ -16,12 +17,12 @@
 ## 生命周期
 
 - **稳定层**（很少变）：`architecture/`、`conventions/`、`glossary`
-- **流动层**（随开发变化）：`prds/`、`tasks/`、`current-state.md`
+- **流动层**（随开发变化）：`prds/`、`tasks/`、`current-state.md`、`release-history.md`（每次发布追加一节）
 
 ## 开发流
 
 ```
-PRD → 拆分为任务 → tasks → 执行并更新状态 → current-state 汇总进度
+PRD → 拆分为任务 → tasks → 执行并更新状态 → current-state 汇总进度 → 发布时追加 release-history
 ```
 
 详见 [[architecture/overview.md]]。

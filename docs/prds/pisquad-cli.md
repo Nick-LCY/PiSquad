@@ -18,7 +18,7 @@ pi-squad 的可执行文件 `pisquad` 目前是仓库根一个 152 行的单文�
 - 提供 `pisquad` / `pisquad install` / `pisquad upgrade` / `pisquad version` / `pisquad help` 五个入口
 - 安装与升级走 npm 全局包分发；~~同时保留一个极简 bash bootstrap 维持 `curl | bash` 入口~~（0.2.1 已移除，仅保留 npm 入口）
 - 交互式 checkbox + 方向键，非交互场景（CI / 无 tty / `--yes`）自动退化、退出码正确
-- 版本可复现：assets 内嵌进 npm 包，CLI 版本与 assets 版本一一对应
+- 版本可复现：assets 内嵌进 npm 包，CLI 版本与 assets 版本**分别记录、彼此独立**（见 §5）
 - `pisquad upgrade` 必须安全：检测本地修改 → 备份 → 再覆盖
 - 修掉 entire 安装 bug：勾选 entire 时既 cp 目录也 enable
 
@@ -44,7 +44,7 @@ pi-squad 的可执行文件 `pisquad` 目前是仓库根一个 152 行的单文�
 
 ### 3. assets 内嵌
 
-`assets/` 在打包时直接复制进 npm tarball（写入 `package.json` 的 `files` 字段）。安装与升级都从**包内资源**拷贝，不再运行时 curl GitHub。CLI 版本 = assets 版本，映射清晰。
+`assets/` 在打包时直接复制进 npm tarball（写入 `package.json` 的 `files` 字段）。安装与升级都从**包内资源**拷贝，不再运行时 curl GitHub。CLI 版本与 assets 版本**彼此独立**：前者来自 `package.json#version`，后者来自包内 `assets/.pi/assets-version.txt`，两者分别记进 state.json（见 §5）。
 
 ### 4. 技术栈
 
@@ -61,7 +61,7 @@ pi-squad 的可执行文件 `pisquad` 目前是仓库根一个 152 行的单文�
 - `cliVersion`：工具自身版本（来自 `package.json#version`）
 - `version`：assets 内容版本（来自包内 `assets/.pi/assets-version.txt`）
 
-工具可以独立 bump，但 assets 升级要走 `pisquad upgrade`。
+两个版本**互不强制同步**：npm 每次发布都要 bump `package.json` 的版本号（npm 不允许重发同一版本号）；assets 侧是否 bump `assets-version.txt` 取决于 assets 内容是否变化——**仅 CLI 变更时不必更新 assets 版本**（同一次发布也可以两者同号，如 0.3.2）。assets 变更要落到目标项目必须走 `pisquad upgrade`，CLI 自身变更走 self-update（`npm i -g @nicklin/pisquad@latest`）。
 
 ### 6. upgrade 安全机制
 
@@ -69,16 +69,18 @@ pi-squad 的可执行文件 `pisquad` 目前是仓库根一个 152 行的单文�
 
 1. 计算当前目标树 vs 包内新树的 sha256 diff
 2. 用户改过的文件 → 覆盖前先 tar.gz 备份到 `<target>/.pi/.pisquad/backups/<iso>-<label>.tar.gz`
-3. 包内有但目标里没有的 → 默认**保留**（保守），`--prune` 才删
+3. 目标里有、包内已经没有的（removed）→ 默认**保留**（保守），`--prune` 才删（删前同样备份）；包内有、目标里没有的（added）→ **管理区**（`.pi/extensions/**`）直接写入目标，无需备份；**交互区**（`docs/**`、`.pi/agents/**`、`.pi/skills/**`）的 added 不直接写入，走决策层逐文件询问 `Adopt`（写入）/ `Skip`（不写入）
 4. **docs/ 子树**纳入同一套 diff 流程（`assets/docs/` ↔ `<target>/docs/`），docs 是消费者高频修改区，保护最重要
 
 **管理区 / 交互区拆分（0.1.1 之后追加，见 ADR [[architecture/decisions/0003-interactive-upgrade.md]]）**：
 
-- **交互区**（`docs/**`、`.pi/agents/**`、`.pi/skills/**`，用户语义内容、全部 .md）走决策层：modified 选 `[A]dopt` / `[K]eep` / `[E]dit`；added 选 `[A]dopt` / `[K]eep`；removed 仅 `--prune` 时进 prompt
+- **交互区**（`docs/**`、`.pi/agents/**`、`.pi/skills/**`，用户语义内容、全部 .md）走决策层：modified 选 `Adopt` / `Keep` / `Edit`；added 选 `Adopt` / `Skip`；removed 仅 `--prune` 时进 prompt（`Delete` / `Keep`）
 - **管理区**（`.pi/extensions/**`，TS 代码）保持自动覆盖 + 备份，不受 `interactive` 标志影响
 - 范围划分用 `PkgInclude.interactive?: boolean` 标签显式声明（向后兼容，未标注视为 false），不用扩展名自动判
 
-旧版已安装的项目（无 state.json）走 `pisquad install` 会被拒绝对覆盖式安装，提示走 `pisquad upgrade`——但旧版无 state.json，`upgrade` 又会因 state 缺失报错。因此**结论：旧项目必须重新 install**（见非目标第 1 条）。
+**交互时的决策顺序**：交互区有变更时先弹策略菜单，选「Decide per file」才进入逐文件询问；选「全部采用新」/「保留当前」则直接批量执行，不再逐文件问。
+
+**state.json 是「是否已安装」的唯一判据，两个命令的拒绝方向相反**：`pisquad install` 只在目标**已有** state.json 时拒绝覆盖式安装（提示走 `pisquad upgrade`）；`pisquad upgrade` 要求 state.json **存在**，缺失时报「未安装，请先 `pisquad install`」并以非零码退出。旧 bash 安装的项目没有 state.json，upgrade 路径不存在，因此**结论：旧项目直接重新 `pisquad install`**（见非目标第 1 条），不写迁移工具。
 
 ### 7. 交互 vs 非交互
 
@@ -87,10 +89,10 @@ pi-squad 的可执行文件 `pisquad` 目前是仓库根一个 152 行的单文�
 | 交互 | 有 tty + 用户未指定 flag | `@inquirer/prompts` checkbox 选 codegraph / entire，core 锁死全装 |
 | 非交互 | `--yes` / `--with a,b` / `--without a,b` / `--all` / 环境变量 `PISQUAD_WITH` `PISQUAD_WITHOUT` / 无 tty | 跳过 prompt，按既定规则决策 |
 | 无 tty 默认 | 自动检测 | **只装 core**，退出码 0，**不再 EOF 卡死** |
-| upgrade 交互（0.1.1 之后） | 有 tty + 用户未指定 `--interactive` / `--no-interactive` | 决策层逐文件询问交互区文件；modified 默认 keep（保守保护本地修改）；支持批量快捷键「剩余全部采用/保留」 |
-| upgrade 非交互（0.1.1 之后） | `--interactive` 显式 / `--no-interactive` / 无 tty / `CI=true` | 交互区退化为「全部采用新 + 备份」；管理区照旧自动覆盖；`exit 0` 不卡死；`--interactive` 在无 tty 时 warn 提示已退化 |
+| upgrade 交互（0.1.1 之后） | 有 tty，且**未传 `--no-interactive`**、未传 `--yes`（**含未传任何 flag**与**显式 `--interactive`**两种） | 弹出**策略选择菜单**（三档：`Adopt new version for every file` / `Keep my current files` / `Decide per file`）；选「Decide per file」后进入**逐文件菜单**（modified = Adopt / Keep / Edit；added = Adopt / Skip；removed 仅 `--prune` 时 Delete / Keep），并提供「Adopt all remaining (N) / Keep all remaining (N)」批量项；modified 默认高亮 Keep（保守保护本地修改）；交互区无变更时不弹菜单 |
+| upgrade 非交互（0.1.1 之后） | `--no-interactive` 显式 / `--yes` / 无 tty / `CI=true` / `PISQUAD_NO_TTY` | 交互区退化为「全部采用新 + 备份」；管理区照旧自动覆盖；`exit 0` 不卡死；显式 `--interactive` 但无 tty（或带 `--yes`）时 warn 提示已退化，不静默失败 |
 
-`--yes` 与 `--with/--without/--all` 的优先级在 `src/lib/env.ts` 里定义一个决策表。
+install 的优先级决策表在 `src/lib/ui.ts` 的 `decideChannels()`：`--all` > `--with` / `--without` > `--yes` > 环境变量 `PISQUAD_WITH` / `PISQUAD_WITHOUT` > 有 tty 时的交互菜单 > 只装 core。
 
 ### 8. 子命令表面
 
@@ -102,13 +104,18 @@ pisquad version    # 打印 cliVersion + version
 pisquad help
 ```
 
+install 侧开关：`--yes` / `--with <channels>` / `--without <channels>` / `--all` / `--dry-run`。
+
+upgrade 侧开关：`--prune`（删除「目标里有、包内已无」的文件，删前备份）/ `--dry-run`（只预览，不写盘）/ `--no-self`（跳过 CLI 自更新）/ `--with` / `--without` / `--yes` / `--interactive` / `--no-interactive`。
+
 ### 9. 分阶段交付
 
-任务文件落在 `tasks/pisquad-cli/` 下，共 14 个，分三阶段：
+任务文件落在 `tasks/pisquad-cli/` 下，共 15 个，分四阶段：
 
 - **阶段 1（MVP）**：01–08，能 `npm i -g @nicklin/pisquad` 并 install 成功
 - **阶段 2（upgrade 全套）**：09–12，diff/backup/self-update
 - **阶段 3（文档与发布）**：13–14，docs 全面同步 + e2e 验证 + npm publish 演练
+- **阶段 4（交互式 upgrade 增强）**：15，交互区 / 管理区拆分 + 策略选择与逐文件决策 + `$EDITOR` 合并，见 [[tasks/pisquad-cli/15-interactive-upgrade.md]]
 
 ## 验收标准
 
@@ -118,8 +125,12 @@ pisquad help
 - [x] entire 勾选后，目标 `.pi/extensions/entire/index.ts` 实际存在（bug 已修复）
 - [x] `pisquad upgrade` 在已安装项目：检测到本地修改 → 生成 tar.gz 备份 → 覆盖 → 打印提示；state.json 前进
 - [x] **`docs/` 的修改也被 diff + 备份保护**（修改 `<dir>/docs/README.md` 后 upgrade 触发备份）
-- [x] `npm pack --dry-run` 确认包内含 `dist/` `assets/` `README*.md` `LICENSE`，**不含** `src/` `node_modules/` `.pi/` `docs/`
+- [x] `npm pack --dry-run` 确认包内含 `dist/` `assets/` `README*.md` `LICENSE`，**不含** `src/` `node_modules/` `.pi/` `docs/`（历史验收口径；根 `pisquad` 脚本已于 0.2.1 移除，包内也不含）。现行发布流程改为 `npm pack` 后**解包核对**（见 [[conventions/release-verification.md]] 步骤 2）——该解包口径是后续约定的验证门，本条历史验收未留存解包记录
 - [x] ~~`curl | bash` bootstrap 在 node 就绪时正确转发到全局 `pisquad` 或 `npx @nicklin/pisquad@latest`~~（0.2.1 已移除）
-- [x] 旧项目（无 state.json）执行 `pisquad upgrade` 报清晰错误并退出非零码，**不写迁移工具**
+- [x] 旧项目（无 state.json）执行 `pisquad upgrade` 报清晰错误并退出非零码（提示先 `pisquad install`），**不写迁移工具**；目标已有 state.json 时 `pisquad install` 拒绝覆盖式安装并提示走 `pisquad upgrade`
+- [x] `pisquad upgrade` 在有 tty 且**未传 flag** 时弹出**策略选择菜单**，选「Decide per file」后可逐文件 Adopt / Keep / Edit；显式 `--interactive` 走同一条路径
+- [x] `pisquad upgrade --interactive` 在无 tty（或带 `--yes`）时 warn 提示已退化；`--no-interactive` / 无 tty / `CI=true` 时不弹任何 prompt，直接「全部采用新 + 备份」，`exit 0` 不卡死
+- [x] 交互区（`docs/**`、`.pi/agents/**`、`.pi/skills/**`）在「Decide per file」策略下逐文件决策生效；管理区（`.pi/extensions/**`）仍自动覆盖 + 备份，不受交互开关影响
+- [x] `--prune` 只删除「目标里有、包内已无」的文件（删前备份）；不加 `--prune` 时这些文件一律保留
 
-相关文档：[[architecture/overview.md]]，架构决策 [[architecture/decisions/0001-pisquad-cli.md]]，约定 [[conventions/install-state.md]]，任务列表 `tasks/pisquad-cli/`，看板 [[current-state.md]]。
+相关文档：[[architecture/overview.md]]，架构决策 [[architecture/decisions/0001-pisquad-cli.md]]、[[architecture/decisions/0003-interactive-upgrade.md]]，约定 [[conventions/install-state.md]]，任务列表 `tasks/pisquad-cli/`（阶段 4 见 [[tasks/pisquad-cli/15-interactive-upgrade.md]]），看板 [[current-state.md]]。

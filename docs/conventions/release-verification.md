@@ -29,8 +29,9 @@ tar -xzf <tgz> -C /tmp/pisquad-verify-XXXX
 
 **断言**：
 
-- 临时根下存在 `package/`（npm tar 自带顶层目录），进入后可见 `dist/`、`assets/`、`README*.md`、`LICENSE`、`pisquad`（bash bootstrap 已在 0.2.1 移除，本条仅对 0.2.0 及之前相关）
+- 临时根下存在 `package/`（npm tar 自带顶层目录），进入后可见 `dist/`、`assets/`、`README*.md`、`LICENSE`
 - **不存在** `src/`、`node_modules/`、`.pi/`、仓库根 `docs/`（被 `.npmignore` 排除）
+- **不存在** `pisquad`（仓库根 bash bootstrap 脚本）——已于 0.2.1 移除，`curl | bash` 入口不再受支持（见 [[release-history.md]] 0.2.1）
 - `assets/.pi/extensions/` 下**每一个** core 扩展都有 `index.ts`
 
 ### 3. install（端到端落盘）
@@ -70,7 +71,7 @@ node dist/bin.js install --yes "$TMP"
 | 5 | `test/<新扩展>/` | 新增单元测试，覆盖入口加载（步骤 4） |
 | 6 | `docs/architecture/overview.md` Extensions 表 | 加一行扩展说明 |
 | 7 | `docs/architecture/decisions/`（必要时） | 重大架构决策新增 ADR |
-| 8 | `docs/current-state.md` 最近变更 | 加变更条目 |
+| 8 | `docs/release-history.md` | 按**版本**加一条 `## <version> <主题>` 小节（按版本归档，不依赖小标题名） |
 
 **单源派生（0.3.1 返工后）**：core 扩展集合在 `core.ts` 的 `EXTENSION_DIRS` 是**唯一事实来源**——`upgrade.ts` 的 `includes`、install 侧 L4 测试、upgrade 侧 L4 测试都从同一份 `EXTENSION_DIRS` 派生，因此「install 与 upgrade 漏一边」这个 0.3.1 bug 的根因结构上消失。**新增 core 扩展只需改 #1**，#2–#4 自动跟进。仍需人盯的：#5（新增扩展要写自己的单测）、#6/7/8（文档同步）。
 
@@ -167,4 +168,4 @@ assert.match(subagentContent, /cost\.total/, "...");
   - `test/subagent/transcript.test.ts`（0.3.2 新增；52 个单测覆盖 usage surfacing 与 transcript 全部 export 符号 + 关键内部 helper；L4 语义锚定的「单测对应面」）
   - `test/subagent/`（bash-guard / subagent 各自的入口加载断言）
   - `package.json` `"pretest": "npm run build"` 钩子（0.3.1 返工新增；强制 fresh dist，保证 install 端 L4 测试看不到「旧 dist 过、新 src 不过」的伪绿）
-- 触发本次约定的事件：`docs/current-state.md` 最近变更最新条目（0.3.1 `bash-guard` 同步清单修复；返工后改走「单源派生」路线；0.3.2 在 L4 manifest 测试中落地「功能语义锚定」作为反模式的第四种正面形式）
+- 触发本次约定的事件：[[release-history.md]] 中按版本归档的条目（0.3.1 `bash-guard` 同步清单修复；返工后改走「单源派生」路线；0.3.2 在 L4 manifest 测试中落地「功能语义锚定」作为反模式的第四种正面形式）

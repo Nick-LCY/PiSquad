@@ -1,6 +1,6 @@
 ---
-prd: ../prds/pisquad-cli.md
-status: todo
+prd: prds/pisquad-cli.md
+status: done
 ---
 # 任务：10 · version state 读取与比较
 
@@ -12,8 +12,8 @@ status: todo
 
 ## 完成标准
 
-- [ ] `src/lib/version.ts` 补：
-  - `readState(target)`：读 `<target>/.pi/.pisquad/state.json`；缺失或损坏时抛错（含「not installed」语义，upgrade 命令据此退出）
+- [x] `src/lib/version.ts` 补：
+  - `readState(target)`：读 `<target>/.pi/.pisquad/state.json`；**现行不抛错**——缺失 / 损坏 / 结构不合法一律返回 `undefined`，抛错职责由 `requireState(target)` 承担（抛 `StateMissingError`），install 侧继续用非抛错的 `readState`
   - `compareVersions(prev, next)`：返回 `VersionDiff`：
     ```ts
     {
@@ -23,10 +23,12 @@ status: todo
       removedChannels: Array<keyof Channels>, // state 有但包内移除的
     }
     ```
+    （`core` 被排除在 channel 比较外，因 schema 两侧恒为 `true`）
   - `readAssetsVersion()`：读包内 `assets/.pi/assets-version.txt`（03 的 `assets.ts` 已有）
   - `readCliVersion()`：读 `package.json#version`
-- [ ] 严格遵循 [[conventions/install-state.md]] 的 schema
-- [ ] **不向后兼容验收**：旧项目（无 state.json）调用 `readState` → 抛 `StateMissingError`，upgrade 命令据此打印「未安装，请先 install」并退出非零
+- [x] 严格遵循 [[conventions/install-state.md]] 的 schema
+- [x] **不向后兼容验收**：旧项目（无 state.json）调用 `readState` → 抛 `StateMissingError`，upgrade 命令据此打印「未安装，请先 install」并退出非零（文案：`pisquad: <target> is not installed, run \`pisquad install\` first`）
+  - 展示路径另用 `resolveAssetsVersion(fallback)` 降级读取，写 state 仍走严格的 `readAssetsVersion`
 
 ## 依赖
 
