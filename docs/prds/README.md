@@ -25,3 +25,4 @@
 
 ## 清单
 - [[prds/pisquad-cli.md]] — 把 `pisquad` 从 bash 安装器升级为 npm 全局 CLI（含 upgrade 安全机制、docs diff 备份、entire bug 修复）
+- [[prds/subagent-lifecycle.md]] — 子 agent 生命周期与工具接口升级（会话自持、主侧 4 工具 + 子侧 2 工具、异步唤醒、同伴协议）

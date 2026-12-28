@@ -65,8 +65,8 @@ import {
 	previewToolCallArgs,
 	renderTranscript,
 	usageLine,
-} from "../../.pi/extensions/subagent/index.ts";
-import subagentExtension from "../../.pi/extensions/subagent/index.ts";
+} from "../../assets/.pi/extensions/subagent/index.ts";
+import subagentExtension from "../../assets/.pi/extensions/subagent/index.ts";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -980,7 +980,7 @@ describe("isInterruptedEntry", () => {
 describe("transcript export surface (audit-trail)", () => {
 	it("subagent/index.ts re-exports every symbol this test imports", () => {
 		const src = readFileSync(
-			join(process.cwd(), ".pi", "extensions", "subagent", "index.ts"),
+			join(process.cwd(), "assets", ".pi", "extensions", "subagent", "index.ts"),
 			"utf8",
 		);
 		for (const symbol of [

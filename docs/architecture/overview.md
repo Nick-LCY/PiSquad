@@ -30,7 +30,7 @@ pi-squad 是一套基于 pi coding agent 的可复用多 Agent、文档驱动开
 需求澄清 → scout 侦察 → planner 规划 → worker 执行 → reviewer 审查 → archivist 归档
 ```
 
-**分工铁律**（来自 `workflow` skill）：主进程是编排者，不是执行者。它只读取 `docs/` 获取上下文，只负责编排与汇报；所有读代码、写代码、写文档的工作都通过 `subagent` 委派给专职 agent，在**隔离上下文**中完成。
+**分工铁律**（来自 `workflow` skill）：主进程是编排者，不是执行者。它只读取 `docs/` 获取上下文，只负责编排与汇报；所有读代码、写代码、写文档的工作都通过 `subagent_create` 委派给专职 agent，在**隔离上下文**中完成。
 
 协同关系：
 
@@ -47,13 +47,15 @@ pi-squad 是一套基于 pi coding agent 的可复用多 Agent、文档驱动开
 
 ### Agents
 
-| Agent | 职责 | 工具 |
+角色差异体现在提示词，工具集对所有角色一致（见 ADR [[architecture/decisions/0005-subagent-lifecycle.md]]）。
+
+| Agent | 职责 | 提示词约束 |
 |---|---|---|
-| scout | 代码侦察，返回压缩的结构化上下文 | read, bash, grep, find, ls |
-| planner | 只读规划，产出可执行实施计划 | read, grep, find, ls |
-| worker | 全能执行者，隔离上下文，实际改代码 | 全部 |
-| reviewer | 代码审查（质量 / 安全 / 可维护性），bash 严格只读 | read, grep, find, ls, bash |
-| archivist | 文档管理员，只改 `docs/`，流转任务状态、沉淀 ADR / 约定 | read, write, edit, ls, grep, find |
+| scout | 代码侦察，返回压缩的结构化上下文 | 只读，不改文件 |
+| planner | 只读规划，产出可执行实施计划 | 只读，不改文件 |
+| worker | 全能执行者，隔离上下文，实际改代码 | 无限制 |
+| reviewer | 代码审查（质量 / 安全 / 可维护性） | bash 仅只读 |
+| archivist | 文档管理员，只改 `docs/`，流转任务状态、沉淀 ADR / 约定 | 只改 `docs/` |
 
 ### Skills
 
@@ -66,7 +68,7 @@ pi-squad 是一套基于 pi coding agent 的可复用多 Agent、文档驱动开
 
 | 扩展 | 作用 |
 |---|---|
-| subagent | 把任务委派给隔离上下文的子 pi 进程（single / parallel / chain 三种模式）；内置 **idle 挂起裁决协议**（SIGSTOP 冻结整组 + inspect / resume / kill 互斥裁决），见 ADR [[architecture/decisions/0004-subagent-suspension-arbitration.md]] |
+| subagent | 本地实现为子 agent 生命周期与工具接口升级。主侧 4 个工具 `subagent_create` / `subagent_prompt` / `subagent_query` / `subagent_manage` 管创建、投递、查询、管理，子侧 2 个工具 `agent_list` / `agent_send` 管同伴发现与通信。任务异步执行，结果经 `pi.sendMessage` 被动唤醒主会话。idle 零进程，running 一个 Pi RPC 子进程，suspended 沿用 600s 冻结判定。尚未同步到 `assets/`，也未发布；见 ADR [[architecture/decisions/0005-subagent-lifecycle.md]] |
 | bash-guard | 订阅 tool_call，给 `bash` 调用兜底 300s 默认超时（env `BASH_GUARD_DEFAULT_TIMEOUT_S` 可覆写；显式传值原样尊重不封顶）；对主 agent 与子 agent 的 `bash` 同等生效 |
 | codegraph | 包装 codegraph CLI，注册 8 个代码图查询工具（explore / node / query / status / files / callers / callees / impact） |
 | entire | 把 pi 会话事件桥接到外部 Entire CLI（由 Entire 负责 checkpoint / rewind），并给 `bash` 注入 `GIT_TERMINAL_PROMPT=0` 防止交互卡死 |
@@ -81,6 +83,7 @@ pi-squad 是一套基于 pi coding agent 的可复用多 Agent、文档驱动开
 - **pisquad 已从 bash 安装器升级为 npm CLI**：见 [[architecture/decisions/0001-pisquad-cli.md]]；分发、版本管理与升级路径全部迁移到 npm 包形式，不再提供 `curl | bash` 入口
 - **upgrade 引入交互式决策层**：见 [[architecture/decisions/0003-interactive-upgrade.md]]；按目录白名单拆交互区（`docs/**` + `.pi/agents/**` + `.pi/skills/**`）与管理区（`.pi/extensions/**`），交互区走决策层逐文件询问 adopt/keep/edit，merge 走 `$EDITOR` 方案 A（不做三方 merge base）；非交互 / 无 tty 退化为 all-adopt+备份
 - **subagent 挂起裁决协议 + bash 默认超时**：见 [[architecture/decisions/0004-subagent-suspension-arbitration.md]]；两层独立结构——`bash-guard` 给所有 `bash` 调用兜底 300s 默认超时（默认路径下先于 idle 挂起触发），`subagent` 用 SIGSTOP 冻结空闲进程组并把裁决权（inspect/resume/kill 互斥）交回主 agent；故意只返回事实快照（无 hint、无 isError），Windows 降级为直接杀整树
+- **子 agent 会话自持 + 4 + 2 工具接口**：见 [[architecture/decisions/0005-subagent-lifecycle.md]]；子 agent 的历史与元数据归创建它的父会话，重载后恢复不代表进程脱离会话常驻。主侧 4 个工具异步委派，子侧 2 个工具做同伴通信，唤醒只走 `pi.sendMessage`。该实现仍在本地，`assets/` 同步和宿主重载手动验证待完成，尚未发布；`@nicklin/pisquad@0.3.2` 仍是最新发布版本。
 
 ---
 

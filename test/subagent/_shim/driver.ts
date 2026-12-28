@@ -53,6 +53,7 @@ if (!TEST_CWD) {
 	console.error("E2E_DRIVER_ERROR missing TEST_CWD env var");
 	process.exit(2);
 }
+const testCwd: string = TEST_CWD;
 
 // Mutate argv so `getPiInvocation` falls through to the
 // `command: "pi"` branch (which then resolves via PATH to the shim).
@@ -82,29 +83,29 @@ interface ToolDefinitionLite {
 async function main(): Promise<void> {
 	// Late import so the argv mutation above is in effect.
 	const mod = await import(
-		`${process.env.PROJECT_ROOT ?? "/home/sankabox/code/PiExperiment"}/.pi/extensions/subagent/index.ts`
+		`${process.env.PROJECT_ROOT ?? "/home/sankabox/code/PiExperiment"}/assets/.pi/extensions/subagent/index.ts`
 	);
 	const extensionFn = (mod as { default: (pi: ExtensionAPI) => unknown }).default;
 	const suspensionMod = await import(
-		`${process.env.PROJECT_ROOT ?? "/home/sankabox/code/PiExperiment"}/.pi/extensions/subagent/suspensions.ts`
+		`${process.env.PROJECT_ROOT ?? "/home/sankabox/code/PiExperiment"}/assets/.pi/extensions/subagent/suspensions.ts`
 	);
 	const getAllSuspensions = (suspensionMod as {
 		getAllSuspensions: () => Array<{ id: string; proc: { pid?: number } }>;
 	}).getAllSuspensions;
 
-	let captured: ToolDefinitionLite | null = null;
+	const captured: { tool: ToolDefinitionLite | null } = { tool: null };
 	const pi: ExtensionAPI = {
-		registerTool: (def) => {
-			captured = def as unknown as ToolDefinitionLite;
+		registerTool: (def: unknown) => {
+			captured.tool = def as unknown as ToolDefinitionLite;
 		},
 		getAllTools: () => [],
 	} as unknown as ExtensionAPI;
 
 	await extensionFn(pi);
-	if (!captured) throw new Error("subagent extension did not register any tool");
+	if (!captured.tool) throw new Error("subagent extension did not register any tool");
+	const tool = captured.tool;
 
-	const tool = captured;
-	const ctx = { cwd: TEST_CWD };
+	const ctx = { cwd: testCwd };
 
 	// Helper: parse the JSON payload out of a result's first text
 	// content block. The subagent tool emits snapshots as pretty-

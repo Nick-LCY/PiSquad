@@ -1,0 +1,135 @@
+# 子 agent 生命周期与工具接口升级
+
+## 背景
+
+现有 `subagent` 扩展对外只有一个 `subagent` 工具，用 single / parallel / chain 三种形态驱动子 pi 进程。委派是同步等待式调用，主 agent 在结果返回前占住自己的轮次。子进程随父会话一起消失，父会话结束即失去全部工作成果。子 agent 之间没有互相发现与通信的通道。被中断的子 agent 只留一行摘要。
+
+本地实现已采用会话自持的子 agent 模型，并把工具接口拆成主侧 4 个工具与子侧 2 个工具。这里的“会话自持”指子 agent 历史与元数据独立持久化、可在原父会话重载后恢复；它不让进程脱离会话生命周期继续运行。旧 `subagent` 工具与 single / parallel / chain 形态退出。该改造仍是本地开发内容，尚未进入已发布的 `@nicklin/pisquad@0.3.2`。
+
+## 目标
+
+- 会话自持。子 agent 归属于创建它的父会话，独立持久化，父会话重载后仍可恢复
+- 工具接口收敛。主侧 4 个工具负责创建、投递、查询、管理，子侧 2 个工具负责同伴发现与发消息
+- 异步委派。主侧调用立即返回，子 agent 结果以被动唤醒方式回传主会话；主会话通过 Pi 以 `User` 身份向子 agent 发送消息
+- 同伴通信。同一父会话下的子 agent 可互相发现、可互相发消息
+- 角色约束落在提示词。工具集对所有角色一致，职责边界由各 agent 提示词描述
+
+## 非目标
+
+- 不做跨父会话共享。子 agent 只在创建它的父会话内可见
+- 不做 daemon 常驻。没有独立于会话生命周期的后台进程
+- 不做 wait / inspect / single / parallel / chain 形态
+- 不做按角色过滤工具。角色差异只体现在提示词
+- 不做递归管理。子 agent 不持有管理子 agent 的能力
+- 不做费用与 token 汇总。查询只给状态、轮次、上下文占用
+
+## 方案
+
+### 1. 归属与持久化
+
+| 议题 | 决策 |
+|---|---|
+| 归属 | 子 agent 属于创建它的父会话，父会话是唯一持有者 |
+| 持久化位置 | 项目根 `.pisquad/subagents/`，按子 agent 分目录存放历史与会话元数据 |
+| 版本管理 | 该目录不纳入 git 跟踪 |
+| 跨会话共享 | 无。别的父会话看不到这些子 agent |
+| 新建内容 | 新建的子 agent 历史为空，fork 语义同样从空历史起步 |
+| 重载恢复 | 重载原父会话后，全部处于 idle 的子 agent 恢复可用 |
+| 关闭清理 | 父会话关闭时终止其子 agent，不做中断标记 |
+| 常驻进程 | 无 daemon |
+
+### 2. 进程模型
+
+| 状态 | 进程占用 |
+|---|---|
+| idle | 零进程。只有历史与会话元数据落盘 |
+| running | 一个 Pi RPC 子进程 |
+| suspended | 进程被冻结，沿用现有 600s 无事件判定，裁决动作是 resume 与 kill 整树 |
+
+bash 调用沿用 300s 默认超时。
+
+### 3. 异步与被动唤醒
+
+- 全部任务异步执行，主侧工具调用立即返回
+- 唤醒通道是 `pi.sendMessage`
+- 触发唤醒的情形是子 agent 的最终 assistant 文本非空，提问也算非空
+- 挂起事件与失败报告同样触发唤醒
+- 最终文本为空时保持静默
+
+### 4. 主侧工具（4 个）
+
+`subagent_create({ agent, id?, description, prompt?, model?, skills? })`
+
+- 一次只创建一个子 agent
+- `id` 需匹配 `^[a-zA-Z0-9-]+$`
+- 省略 `id` 时自动分配，取十进制单调递增序号，从 1 起，跳过已占用序号，序号不复用
+- 无 `name` 参数，无 `cwd` 参数，工作目录继承父会话
+- `model` 取显式传入值，或取模板值。模板缺省时沿用父会话默认模型，创建后固定
+- `skills` 取模板值，或由参数覆盖。覆盖为 `[]` 表示不使用任何 skill，参数值需校验
+
+`subagent_prompt({ id, prompt, mode? })`
+
+- `mode` 取 `steer` 或 `follow_up`，默认 `steer`
+- 忙碌时 `steer` 转向当前轮次，`follow_up` 排到下一轮次
+- 挂起时两种模式都入队
+- 空闲时两种模式都带历史启动新一轮
+
+`subagent_query({ action, id?, lines? })`
+
+- `action` 取 `list` 或 `transcript`
+- `list` 返回每个子 agent 的 id、agent、status、turns、context、description
+- `context` 形如 `20%` 与 `1M`，表示上下文占用比例与窗口上限
+- 不返回费用与 token 总量
+- `transcript` 按 id 读取，`lines` 默认 10，上限 50
+
+`subagent_manage({ action, id, description?, skills? })`
+
+- `action` 取 `resume`、`kill`、`delete`、`update`
+- 只有 description 与 skills 可改
+- 新的 skills 在该子 agent 下次子进程启动时生效
+- `kill` 终止进程并保留历史
+- `delete` 物理删除子 agent 及其落盘数据
+
+### 5. 子侧工具（2 个）
+
+`agent_list({})`
+
+- 返回同父会话下的其他子 agent
+- 每项含 id、agent、description
+- 不含自身，不含状态字段
+
+`agent_send({ id, message })`
+
+- 发送方身份随消息附带
+- 语义等同 steer
+- 可唤醒处于 idle 的同伴
+- 主会话通过 Pi 以 `User` 身份向子 agent 发送消息；主会话不是 `agent_send` 的可联系目标，无法通过 `agent_send` 联系主会话
+- 同伴回复需要显式发消息触发
+- 消息往返不设限制；没有额外的循环或回路控制机制
+
+### 6. 身份与角色
+
+- 主会话在同伴协议中的身份是 User，不出现在同伴列表里
+- 所有角色拿到同一套工具，职责与限制写在各自提示词
+- skills 由模板决定，可按需覆盖
+- 注册面为主侧 4 个工具加子侧 2 个工具，不做递归注册
+
+## 验收与验证状态
+
+任务 01–05 已完成，4 + 2 工具接口的本地实现已通过自动化验证。先前已使用实际安装的 Pi 1.5.0 与隔离 mock provider 完成主 / 子进程链路冒烟，覆盖异步执行、自动唤醒、同一会话重启与历史恢复、不同父会话隔离、上下文 `20%` / `1M` 和同伴工具。测试覆盖主侧 4 个与子侧 2 个工具、持久化（包括真实 `custom_message`）、单子进程运行约束、静默 / 唤醒 / 挂起行为，旧发布版本仍在 `assets/` 路径上保持测试覆盖。完整套件 `pnpm test` 通过 247 项测试，共 48 个套件。扩展严格类型检查与根生产类型检查均无错误。宽测试配置 `tsconfig.test-runtime.json` 单独确认仍有 17 个类型错误，位于 `.pi/extensions/entire/index.ts` 1 处、`assets/.pi/extensions/subagent/index.ts` 4 处、`test/upgrade/decision-defaults.test.ts` 11 处和 `test/upgrade/diff-display.test.ts` 1 处。
+
+下一步由用户在当前真实宿主 Pi 中重载扩展，并使用正常用户选择的 provider 重载原父会话进行实机手动验证。验证通过后再同步 `assets/` 的模板与扩展。当前实现没有发布，`@nicklin/pisquad@0.3.2` 仍代表最新发布版本。
+
+- [x] 子 agent 在 idle 状态零进程；自动化验证生命周期与持久化路径
+- [x] running 状态只存在一个 Pi RPC 子进程
+- [x] suspended 状态沿用 600s 判定，resume 与 kill 覆盖整棵进程树
+- [x] 主侧 4 个工具与子侧 2 个工具按上述参数契约工作
+- [x] 自动分配的 id 单调递增且不复用
+- [x] 子 agent 最终文本为空时不唤醒主会话
+- [x] 同伴列表不含自身与状态字段
+- [x] `kill` 后历史可查，`delete` 后落盘数据消失
+- [x] 旧 `subagent` 工具与 single / parallel / chain 形态不再出现
+- [ ] 由用户在当前真实宿主 Pi 中重载扩展后手动重载原父会话，使用正常用户选择的 provider 确认 idle 子 agent 可用
+- [ ] 宿主验证通过后同步 `assets/` 的 agent 模板、skill 与 4 + 2 工具扩展实现
+
+相关文档：任务目录 `tasks/subagent-lifecycle/`，看板 [[current-state.md]]。

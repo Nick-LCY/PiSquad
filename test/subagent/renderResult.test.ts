@@ -60,7 +60,7 @@ function probe(): RenderResult {
 	const driverSrc = `
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const mod = await import("${join(PROJECT_ROOT, ".pi/extensions/subagent/index.ts").replace(/\\\\/g, "/")}");
+const mod = await import("${join(PROJECT_ROOT, "assets/.pi/extensions/subagent/index.ts").replace(/\\\\/g, "/")}");
 const extensionFn = (mod as { default: (pi: ExtensionAPI) => unknown }).default;
 
 let captured: any = null;
@@ -145,7 +145,7 @@ try {
   }) + "\\n");
 }
 `;
-	const driverPath = join(PROJECT_ROOT, ".pi/extensions/subagent/_c1_regression.mts");
+	const driverPath = join(__dirname, "_shim", "c1_regression.mts");
 	writeFileSync(driverPath, driverSrc, "utf8");
 	try {
 		const proc = spawnSync(process.execPath, ["--import", "tsx/esm", driverPath], {

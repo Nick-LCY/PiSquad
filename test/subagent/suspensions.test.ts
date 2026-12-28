@@ -39,8 +39,8 @@ import {
 	registerSuspension,
 	summarizeTail,
 	unregisterSuspension,
-} from "../../.pi/extensions/subagent/suspensions.ts";
-import { resolveDefaultTimeoutS } from "../../.pi/extensions/bash-guard/index.ts";
+} from "../../assets/.pi/extensions/subagent/suspensions.ts";
+import { resolveDefaultTimeoutS } from "../../assets/.pi/extensions/bash-guard/index.ts";
 
 /** Build a minimal AssistantMessage with the given content parts. */
 function assistantMessage(content: Array<{ type: string } & Record<string, unknown>>): Message {
@@ -50,7 +50,7 @@ function assistantMessage(content: Array<{ type: string } & Record<string, unkno
 		api: "openai-responses" as Message extends { api: infer A } ? A : never,
 		provider: "openai" as Message extends { provider: infer P } ? P : never,
 		model: "test-model",
-		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 }, totalTokens: 0 },
+		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, totalTokens: 0 },
 		stopReason: "stop",
 		timestamp: 0,
 	};

@@ -35,11 +35,12 @@
  */
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import bashGuard, {
 	__getTrackedDefaultInjectionCountForTests,
 	buildBashGuardHint,
 	resolveDefaultTimeoutS,
-} from "../../.pi/extensions/bash-guard/index.ts";
+} from "../../assets/.pi/extensions/bash-guard/index.ts";
 
 /** Minimal mock of the parts of ExtensionAPI that bash-guard uses. */
 interface MockPi {
@@ -47,7 +48,7 @@ interface MockPi {
 }
 
 function makeMockPi(): {
-	pi: MockPi;
+	pi: ExtensionAPI;
 	handlers: Map<string, Array<(...args: unknown[]) => unknown>>;
 } {
 	const handlers = new Map<string, Array<(...args: unknown[]) => unknown>>();
@@ -58,7 +59,7 @@ function makeMockPi(): {
 			handlers.set(event, bucket);
 		},
 	};
-	return { pi, handlers };
+	return { pi: pi as unknown as ExtensionAPI, handlers };
 }
 
 /** Build a synthetic bash tool_call event. */

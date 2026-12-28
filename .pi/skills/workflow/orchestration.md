@@ -21,50 +21,79 @@
 - **只需审查现有代码**：`reviewer`
 - **需求明确、改动机械**：跳过 scout/planner，直接 `worker`
 
+## 委派怎么做
+
+用 `subagent_create` 创建一个子 agent，任务写在 `prompt` 里。
+
+```
+subagent_create({
+  agent: "scout",
+  description: "侦察 subagent 扩展的注册流程",
+  prompt: "读 .pi/extensions/subagent/index.ts，报告工具注册入口与参数校验位置，彻底度 medium"
+})
+```
+
+要点：
+
+- 一次创建一个。多个任务各自创建，互不等待
+- `id` 可省略，由系统分配。需要稳定引用时自己指定，字符集限字母数字与连字符
+- `model` 与 `skills` 省略时取 agent 模板的取值。`skills` 传空数组表示不带任何 skill
+- 创建后子 agent 归你所有。状态落盘，重载原会话后空闲的子 agent 可以恢复
+- 需要推进已有子 agent 时用 `subagent_prompt`，默认 `steer`，也可指定 `follow_up` 排队
+
+## 进度与收尾
+
+- `subagent_query({ action: "list" })` 看子 agent 清单，字段含 id、agent、status、turns、context、description
+- `subagent_query({ action: "transcript", id })` 读某个子 agent 的执行记录，`lines` 默认 10，上限 50
+- `subagent_manage({ action: "kill", id })` 终止运行并保留记录
+- `subagent_manage({ action: "delete", id })` 删除子 agent 及其落盘数据
+- `subagent_manage({ action: "update", id, description, skills })` 改描述或 skill，skill 在下次创建时生效
+- `subagent_manage({ action: "resume", id })` 恢复被冻结的子 agent
+
+子 agent 完成、挂起或失败时会唤醒你。空闲的子 agent 没有进程在跑。
+
 ## 每个 agent 详解
 
-> 工具权限以 `.pi/agents/<name>.md` 的 frontmatter `tools` 为准；下方为摘要。
+> 角色限制写在 `.pi/agents/<name>.md` 的提示词里，工具集对所有角色一致。
 
 ### scout — 侦察兵
 - **用途**：快速摸清代码，把关键文件、类型、依赖压缩成结构化笔记交给下游，避免它们重复读全文。
-- **能力**：`read` / `bash`(只读) / `grep` / `find` / `ls`
+- **限制**：只读，不改文件
 - **产出**：文件清单(带行号) + 关键代码 + 架构脉络 + "从哪里开始"
-- **不能**：修改任何文件
-- **调用**：`subagent` `agent=scout`，任务里说清侦察目标与彻底度（quick / medium / thorough）
+- **调用**：`subagent_create` 指定 `agent: "scout"`，任务里说清侦察目标与彻底度（quick / medium / thorough）
 
 ### planner — 计划员
 - **用途**：拿到 scout 的上下文 + 用户需求，产出分步、可执行、具体的实施计划。worker 会"逐字执行"该计划。
-- **能力**：`read` / `grep` / `find` / `ls`（只读，不改）
+- **限制**：只读，不改文件
 - **产出**：目标 + 编号步骤 + 待改文件清单 + 新建文件 + 风险
-- **不能**：修改任何文件
-- **调用**：`subagent` `agent=planner`，把 scout 产出与需求一起传入
+- **调用**：`subagent_create` 指定 `agent: "planner"`，把 scout 产出与需求一起写进 `prompt`
 
 ### worker — 执行者
-- **用途**：在隔离上下文中实际写 / 改 / 删代码。全能，无工具限制。
-- **能力**：全部工具
+- **用途**：在隔离上下文中实际写 / 改 / 删代码。
+- **限制**：无
 - **产出**：完成摘要 + 改动文件清单 + handoff 信息（如要交给 reviewer）
-- **调用**：`subagent` `agent=worker`，把 planner 的计划传入；或直接给明确任务
+- **调用**：`subagent_create` 指定 `agent: "worker"`，把 planner 的计划写进 `prompt`
 
 ### reviewer — 审查员
 - **用途**：审查代码的质量、安全、可维护性。
-- **能力**：`read` / `grep` / `find` / `bash`
-- **约束**：**bash 仅只读**（`git diff` / `git log` / `git show`），不跑构建、不改文件
+- **限制**：bash 仅只读（`git diff` / `git log` / `git show`），不跑构建、不改文件
 - **产出**：按严重度分级的问题清单（Critical / Warning / Suggestion）+ `文件:行号` + 总结
-- **调用**：`subagent` `agent=reviewer`，附上 worker 改动的文件路径
+- **调用**：`subagent_create` 指定 `agent: "reviewer"`，附上 worker 改动的文件路径
 
 ### archivist — 文档管理员
 - **用途**：维护 `docs/` 准确与最新；流转任务状态；沉淀架构决策(ADR)与约定。
-- **能力**：`read` / `write` / `edit` / `ls` / `grep` / `find`
-- **约束**：**只改 `docs/` 下的文件**，不碰业务代码；状态字段严格用 `todo | doing | done | blocked`
+- **限制**：只改 `docs/` 下的文件，不碰业务代码。状态字段严格用 `todo | doing | done | blocked`
 - **产出**：current-state / task 状态更新 + 新增 ADR/约定 + 待人确认项
-- **调用**：`subagent` `agent=archivist`，告知 worker/reviewer 产出与当前 current-state
+- **调用**：`subagent_create` 指定 `agent: "archivist"`，告知 worker/reviewer 产出与当前 current-state
 
 ## handoff 协议
 
-subagent 之间**不共享上下文**，靠你传递产出：
-1. **顺序链**：用 `subagent` 的 `chain` 模式，`{previous}` 占位符自动填入上游产出。
-2. **手动转交**：把上一个 agent 的输出（或关键摘要）粘进下一个 agent 的 task。
-3. 转交时务必包含：改动的**确切文件路径**、关键的**类型/函数名**、上游的**结论与风险**。
+子 agent 之间**不共享上下文**，靠你传递产出：
+
+1. **手动转交**：把上一个 agent 的输出（或关键摘要）写进下一个 agent 的 `prompt`
+2. **同伴直连**：同一父会话下的子 agent 可以用 `agent_list` 找到彼此，用 `agent_send` 直接发消息
+
+转交时务必包含：改动的**确切文件路径**、关键的**类型/函数名**、上游的**结论与风险**。
 
 ## 决策：这个活该给谁？
 
