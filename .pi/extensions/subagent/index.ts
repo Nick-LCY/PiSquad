@@ -66,6 +66,8 @@ const CREATE_DESCRIPTION = [
 	"Parameters: agent (template name), id (optional, letters/digits/dashes only, defaults to the next free decimal id such as 1, 2, 3; ids are never reused), description (what this instance is for), prompt (optional first message - without it the instance stays idle until it is prompted), model (optional provider/id override, fixed for the lifetime of the instance) and skills (optional skill list that replaces the template list; an empty list means no skills at all, and the names are validated).",
 	"The working directory is inherited from the current session.",
 	"The call returns immediately; the answer arrives later as a follow-up message labelled with the agent id.",
+	"A reply that carries content reaches you automatically, so keep working on your own task in the meantime.",
+	"When you run out of other work, end your turn - the next message from that instance wakes you up. Never sleep or poll in a loop to wait for the answer.",
 	"Inside a subagent, bash commands have a 300s default timeout, so long builds and test suites need an explicit timeout.",
 ].join(" ");
 
@@ -73,7 +75,9 @@ const PROMPT_DESCRIPTION = [
 	"Send a message to a subagent instance.",
 	"mode 'steer' (default) interrupts the running turn with the new instruction; mode 'follow_up' queues the message behind the current turn.",
 	"The call returns immediately - the reply is delivered to you later as a follow-up message labelled with the agent id.",
-	"An idle instance is started with the message, a suspended instance queues it until it is resumed, and messages from other subagents always steer.",
+	"A reply that carries content reaches you automatically, so keep working on your own task in the meantime.",
+	"When you run out of other work, end your turn - the next message from that instance wakes you up. Never sleep or poll in a loop to wait for the answer.",
+	"An idle instance is started with the message, a suspended instance queues it until it is resumed.",
 	"Inside a subagent, bash commands have a 300s default timeout.",
 ].join(" ");
 
@@ -81,6 +85,7 @@ const QUERY_DESCRIPTION = [
 	"Inspect subagent instances.",
 	"action 'list' shows id, template, status (idle, running or suspended), cumulative model turns, the latest context usage as percentage/window (e.g. 20%/1M) and the description. Cost and token totals are not reported.",
 	"action 'transcript' returns the tail of an instance's session transcript (default 10 lines, max 50) and works for idle, running and suspended instances alike.",
+	"Use it for a specific purpose only - inspect progress, diagnose a problem, or read the transcript of an instance. It is not a way to wait: never poll it in a loop for a reply.",
 ].join(" ");
 
 const MANAGE_DESCRIPTION = [

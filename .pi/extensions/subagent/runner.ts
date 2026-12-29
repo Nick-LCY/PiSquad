@@ -58,6 +58,7 @@ const IDLE_TIMEOUT_MS = Number.isFinite(envTimeout) && envTimeout > 0 ? envTimeo
 function errorText(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
+const END_TURN_ENTRY = "pisquad_end_turn";
 function contextString(tokens: number, window: number): string {
 	if (!(window > 0) || !(tokens >= 0)) return "";
 	const percent = Math.min(100, Math.round((tokens / window) * 100));
@@ -130,6 +131,7 @@ export function startRun(options: RunOptions, hooks: RunHooks): RunHandle {
 	let latestAssistantError = "";
 	let latestAssistantStopReason = "";
 	let pendingFinal = false;
+	let intentionalTurnEnd = false;
 	const responseWaiters = new Map<string, { resolve: (record: any) => void; timer: NodeJS.Timeout }>();
 	let requestSeq = 0;
 
@@ -540,6 +542,9 @@ export function startRun(options: RunOptions, hooks: RunHooks): RunHandle {
 				invalidateLive();
 			}
 		}
+		if (record.type === "entry_appended" && record.entry?.customType === END_TURN_ENTRY) {
+			intentionalTurnEnd = true;
+		}
 		if (record.type === "message_end" && record.message?.role === "assistant") {
 			assistantMessageOpen = false;
 			finishLiveAssistant(record.message);
@@ -565,7 +570,18 @@ export function startRun(options: RunOptions, hooks: RunHooks): RunHandle {
 			safeCallback(() => hooks.onTurn(context));
 		}
 		if (record.type === "agent_settled") {
-			if (record.aborted) finalizeError("subagent run aborted");
+			if (record.aborted && !intentionalTurnEnd) finalizeError("subagent run aborted");
+			else if (record.aborted) {
+				// The child ended its turn on purpose: the run is over,
+				// not broken. It settles like a finished run, so the
+				// instance goes back to idle and stays silent - the
+				// next message wakes it up again.
+				activePrompts = 0;
+				pendingFinal = true;
+				settleRequested = true;
+				settling = deliveryQueue.length === 0 && !deliveryBusy;
+				maybeFinishSettled();
+			}
 			else if (latestAssistantStopReason === "error") finalizeError(latestAssistantError || "subagent model turn failed");
 			else {
 				activePrompts = 0;

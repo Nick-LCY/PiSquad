@@ -22,21 +22,21 @@ description: 工作分工铁律。你是编排者：仅允许 read docs/ 获取�
 
 ## 工具表面
 
-| 侧 | 工具 | 用途 |
-|---|---|---|
-| 主 | `subagent_create` | 创建一个子 agent，异步执行 |
-| 主 | `subagent_prompt` | 向已有子 agent 投递消息 |
-| 主 | `subagent_query` | 列子 agent 目录，读某个子 agent 的执行记录 |
-| 主 | `subagent_manage` | resume / kill / delete / update 子 agent |
-| 子 | `agent_list` | 列出同会话下的其他子 agent |
-| 子 | `agent_send` | 向同伴子 agent 发消息 |
+| 工具 | 用途 |
+|---|---|
+| `subagent_create` | 创建一个子 agent，异步执行 |
+| `subagent_prompt` | 向已有子 agent 投递消息 |
+| `subagent_query` | 列子 agent 目录，读某个子 agent 的执行记录 |
+| `subagent_manage` | resume / kill / delete / update 子 agent |
 
 要点：
 
 - 委派是异步的。`subagent_create` 立即返回，不等结果
-- 子 agent 有结果时通过 `pi.sendMessage` 唤醒你。你不需要轮询，需要进度时用 `subagent_query`
+- 等结果靠唤醒，不靠轮询：不 `sleep`、不轮询，继续做手头独立的活；无事可做就结束当前轮次，等子 agent 交回产出自动唤醒你（细则见 orchestration.md）
 - 投递用 `subagent_prompt`，默认 `steer`，也可指定 `follow_up` 排队
-- 角色差异只体现在各 agent 提示词，工具集对所有角色一致
+- 同一父会话内的子 agent 可以互相发现并直接沟通，不必都经你转手
+- 子 agent 的上下文占用超过 20% 时，建议把较重的新任务交给新实例。20% 仅供参考，轻量收尾仍可复用原实例。若已不再需要该实例及其历史，可考虑删除。
+- 角色差异只体现在各 agent 的提示词里
 - 子 agent 无法再创建子 agent
 
 ## agent 速查

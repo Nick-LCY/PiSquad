@@ -71,7 +71,7 @@ suspended 沿用现有 600s 无事件判定，裁决动作是 resume 与 kill �
 - `subagent_query` 的 `list` 返回 id、agent、status、turns、context、description。context 形如 `20%` 与 `1M`。不返回费用与 token 总量。`transcript` 按 id 读取，`lines` 默认 10，上限 50
 - `subagent_manage` 只有 description 与 skills 可改，新的 skills 在该子 agent 下次子进程启动时生效。kill 终止进程并保留历史。delete 物理删除子 agent 及其落盘数据
 - `agent_list` 每项含 id、agent、description，不含自身，不含状态字段
-- `agent_send` 随消息附带发送方身份，语义等同 steer，可唤醒 idle 同伴。主会话以 `User` 身份通过 Pi 发送消息，不能通过 `agent_send` 联系主会话。agent_send 不限制同伴间的后续消息，没有额外的循环或回路控制机制
+- `agent_send` 的参数契约为 `{ id, message, endTurn? }`。随消息附带发送方身份，语义等同 steer，可唤醒 idle 同伴。`endTurn` 可选，默认 `false`：省略或为 `false` 时发送方继续当前轮次；为 `true` 时，仅当发送成功且同批没有工具失败，发送方当前轮次才结束。此时结果保留在历史中，可由后续消息重新唤醒该发送方，不额外向主会话发送完成报告。发送失败或同批出现工具失败时留给模型处理；外部停止行为不变。主会话以 `User` 身份通过 Pi 发送消息，不能通过 `agent_send` 联系主会话。agent_send 不限制同伴间的后续消息，没有额外的循环或回路控制机制
 
 ### 5. 身份与角色
 

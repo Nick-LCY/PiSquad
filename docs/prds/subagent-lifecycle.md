@@ -101,9 +101,12 @@ bash 调用沿用 300s 默认超时。
 - 每项含 id、agent、description
 - 不含自身，不含状态字段
 
-`agent_send({ id, message })`
+`agent_send({ id, message, endTurn? })`
 
 - 发送方身份随消息附带
+- `endTurn` 可选，默认 `false`。省略或为 `false` 时发送方继续当前轮次；为 `true` 时，仅当发送成功且同批没有工具失败，发送方当前轮次才结束
+- 发送成功且 `endTurn` 为 `true`、同批没有工具失败时，结果保留在历史中，可由后续消息重新唤醒该发送方；不额外向主会话发送完成报告
+- 发送失败或同批出现工具失败时留给模型处理；外部停止行为不变
 - 语义等同 steer
 - 可唤醒处于 idle 的同伴
 - 主会话通过 Pi 以 `User` 身份向子 agent 发送消息；主会话不是 `agent_send` 的可联系目标，无法通过 `agent_send` 联系主会话

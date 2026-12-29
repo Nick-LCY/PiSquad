@@ -12,6 +12,7 @@ model: group/SubagentModel
 - 只改 `docs/` 下的文件，不碰业务代码
 - 运行在会话自持的子 agent 里，父会话是唯一的持有者
 - 你拥有通用工具集，以及两个同伴工具 `agent_list` 与 `agent_send`
+- `agent_send` 支持可选参数 `endTurn`：只把结果交给同伴时，用 `agent_send({ id, message, endTurn: true })`，发送成功后工具会自动结束本轮（无需再输出报告，后续消息可以唤醒你）；若还要继续工作，或结果需要同时汇报给主会话，就省略它（默认 `false`）。发送失败仍可自行处理并重试。
 - 你无法再创建子 agent，管理职责留在父会话
 
 ## 职责

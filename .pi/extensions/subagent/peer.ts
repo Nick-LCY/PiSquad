@@ -5,8 +5,65 @@ import { Type } from "typebox";
 const CHILD_ID_ENV = "PISQUAD_CHILD_ID";
 const REQUEST_TIMEOUT_MS = 30_000;
 
+/**
+ * Prefix of a successful peer answer.
+ *
+ * The parent answers a peer request with "ok: ..." when the message
+ * was queued and with "error: ..." when it was not. Only the "ok"
+ * form means the message really left the sender, so only that form
+ * may end a turn.
+ */
+const OK_PREFIX = "ok:";
+const END_TURN_ENTRY = "pisquad_end_turn";
+
+/**
+ * Note appended to the result of a send that ends the turn.
+ *
+ * The result of the tool is never empty: the "ok" line of the parent
+ * stays in it, so the history keeps showing what was delivered. The
+ * note only explains what happens to the turn.
+ */
+const END_TURN_NOTE =
+	"The turn ends now: no further model call runs and none of your text reaches the main session.";
+
+/**
+ * Description of the peer send tool.
+ *
+ * The old wording told the model to end its turn after *every*
+ * successful send and to answer with nothing. That is now a choice:
+ * `endTurn` decides whether the turn ends, and a turn that only hands
+ * work over still ends without a word of its own.
+ */
+const SEND_DESCRIPTION = [
+	"Send a message to another subagent. The recipient can reply by sending a message back to you.",
+	"endTurn is optional and defaults to false: the message is only delivered and you keep this turn, so keep working when you have more to do.",
+	"With endTurn true the message is a hand-over and the turn ends right after this call is recorded, when the whole tool batch succeeds and no message is queued: no further model call runs and none of your text reaches the main session.",
+	"A failed send, a failed sibling tool, or a queued message keeps the turn alive so you can handle the result or message.",
+	"A turn that only hands work over ends with no text at all - no confirmation, no summary, no silent marker - because every non-empty final text is reported to the main session.",
+	"If the send fails, handle the failure and carry on; it must not affect your later turns.",
+].join(" ");
+
 function response(text: string, isError = false): AgentToolResult<Record<string, unknown>> {
 	return { content: [{ type: "text", text }], details: {}, ...(isError ? { isError: true } : {}) };
+}
+
+/**
+ * Tool calls of an assistant message.
+ *
+ * Only the ids matter: the turn boundary uses them to find out which
+ * tool calls of the finished turn asked for the end of the turn.
+ */
+function toolCallsOf(message: unknown): string[] {
+	if (!message || typeof message !== "object") return [];
+	const content = (message as { content?: unknown }).content;
+	if (!Array.isArray(content)) return [];
+	const ids: string[] = [];
+	for (const part of content) {
+		if (!part || typeof part !== "object") continue;
+		const block = part as { type?: unknown; id?: unknown };
+		if (block.type === "toolCall" && typeof block.id === "string") ids.push(block.id);
+	}
+	return ids;
 }
 
 export function registerPeerTools(pi: ExtensionAPI): void {
@@ -15,6 +72,16 @@ export function registerPeerTools(pi: ExtensionAPI): void {
 	let nextId = 0;
 	const pending = new Map<string, { resolve: (value: string) => void; timer: NodeJS.Timeout }>();
 	let disconnected = false;
+
+	/**
+	 * Tool calls of the running turn that asked for the end of the turn.
+	 *
+	 * `agent_send` adds its call id here when a send with
+	 * `endTurn: true` succeeded. The `turn_end` handler reads the set
+	 * to find out whether the finished turn asked for the end and
+	 * clears it for the next turn.
+	 */
+	const endTurnCalls = new Set<string>();
 
 	const ipc = process as NodeJS.Process & {
 		send?: (message: unknown, callback?: (error: Error | null) => void) => boolean;
@@ -132,20 +199,63 @@ export function registerPeerTools(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: "agent_send",
 		label: "Agent Send",
-		description: "Send a message to another subagent. The recipient can reply by sending a message back to you.",
+		description: SEND_DESCRIPTION,
 		parameters: Type.Object(
 			{
 				id: Type.String({ description: "Id of the subagent to message." }),
 				message: Type.String({ description: "Message to deliver to the subagent." }),
+				endTurn: Type.Optional(
+					Type.Boolean({
+						description:
+							"End the current turn right after this call. Default false: the message is only delivered and the turn continues.",
+					}),
+				),
 			},
 			{ additionalProperties: false },
 		),
-		async execute(_toolCallId, params) {
+		async execute(toolCallId, params) {
 			try {
-				return response(await sendRequest({ action: "send", id: params.id, message: params.message }));
+				const result = await sendRequest({ action: "send", id: params.id, message: params.message });
+				// A failed send keeps the error text of the parent untouched
+				// and never ends the turn: the failure must not affect the
+				// later turns of the sender.
+				if (params.endTurn !== true || !result.startsWith(OK_PREFIX)) {
+					return response(result, !result.startsWith(OK_PREFIX));
+				}
+				endTurnCalls.add(toolCallId);
+				return {
+					content: [{ type: "text", text: `${result}\n${END_TURN_NOTE}` }],
+					// The parent reads this marker to tell an intentional
+					// end of a turn from a failed run.
+					details: { endTurn: true },
+					// Pi ends the run right after this tool batch: the model
+					// is not called again and the turn produces no text.
+					terminate: true,
+				};
 			} catch (error) {
 				return response(`error: ${error instanceof Error ? error.message : String(error)}`, true);
 			}
 		},
+	});
+	/**
+	 * `terminate` ends the run only when *every* tool result of the
+	 * batch asks for it. A batch that shares the turn with another
+		 * tool would continue with another model call, so the run ends
+		 * here after every tool result is recorded. A failed sibling tool
+		 * or queued message keeps the turn alive so the model can handle
+		 * it. The extension records a custom session entry immediately
+		 * before aborting. The runner reads that entry from the RPC stream,
+		 * so an external abort cannot be mistaken for the hand-over.
+	 */
+	pi.on("turn_end", (event, ctx) => {
+		if (endTurnCalls.size === 0) return;
+		const calls = toolCallsOf(event.message);
+		const asked = calls.filter((call) => endTurnCalls.has(call));
+		endTurnCalls.clear();
+		if (asked.length === 0 || asked.length === calls.length) return;
+		const hasToolError = event.toolResults.some((result) => result.isError);
+		if (hasToolError || ctx.signal?.aborted || ctx.hasPendingMessages()) return;
+		pi.appendEntry(END_TURN_ENTRY, { toolCallIds: asked });
+		ctx.abort();
 	});
 }
