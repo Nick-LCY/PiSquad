@@ -21,7 +21,7 @@
 - 不做 wait / inspect / single / parallel / chain 形态
 - 不做按角色过滤工具。角色差异只体现在提示词
 - 不做递归管理。子 agent 不持有管理子 agent 的能力
-- 不做费用与 token 汇总。查询只给状态、轮次、上下文占用
+- 不做费用与 token 汇总。模型端查询只给状态、轮次、上下文占用。本地面板可展示累计 token 数，但不进入工具返回
 
 ## 方案
 
@@ -30,8 +30,11 @@
 | 议题 | 决策 |
 |---|---|
 | 归属 | 子 agent 属于创建它的父会话，父会话是唯一持有者 |
-| 持久化位置 | 项目根 `.pisquad/subagents/`，按子 agent 分目录存放历史与会话元数据 |
-| 版本管理 | 该目录不纳入 git 跟踪 |
+| 持久化位置 | 安装目录 `.pi/.pisquad/subagents/`，按父会话分目录存放该会话下各子 agent 的历史与会话元数据 |
+| 目录布局 | `.pi/.pisquad/subagents/<父会话编码>/` 下放 `registry.json` 与 `<子 agent 编码>/session.jsonl`、`<子 agent 编码>/meta.json`。父会话与子 agent 目录名沿用可读 slug 加 id 的 sha256 前 10 位 |
+| 权限与写入 | 目录 0700，文件 0600。`registry.json` 仍为临时文件加 rename 的原子写 |
+| 版本管理 | 该目录不纳入 git 跟踪，由独立的 `.pi/.pisquad/subagents/.gitignore` 保护，内容为单行 `*`，只在文件不存在时创建 |
+| 向后兼容 | 无。不探测、不迁移、不回退旧的项目根 `.pisquad/`，该目录不读不写不删。旧数据原样保留，需用户自行处理 |
 | 跨会话共享 | 无。别的父会话看不到这些子 agent |
 | 新建内容 | 新建的子 agent 历史为空，fork 语义同样从空历史起步 |
 | 重载恢复 | 重载原父会话后，全部处于 idle 的子 agent 恢复可用 |
@@ -114,9 +117,35 @@ bash 调用沿用 300s 默认超时。
 - skills 由模板决定，可按需覆盖
 - 注册面为主侧 4 个工具加子侧 2 个工具，不做递归注册
 
+### 7. 项目本地 `/subagents` 面板
+
+- 命令仅用于正在开发的项目本地实现，按需打开并实时刷新子 agent 列表
+- 列表显示统计、ID、角色、状态、Turns、Context 与 Tokens，不显示详情
+- Tokens 是该子 agent 累计所有实际 assistant 消息 usage 的 input、output、cacheRead、cacheWrite 之和
+- Tokens 从持久化历史回补，重载后不丢
+- 模型端 `subagent_query` 返回不变，面板 Tokens 不进入工具结果
+- `↑` / `↓` 选择条目，`Tab` 切换全部与活跃，`Esc` 退出
+- `Shift+K` 终止 Running 或 Suspended 子 agent 并保留历史，`Shift+D` 永久删除
+- 操作均需确认，确认默认取消。命令操作不向主 Agent 发消息
+- 不改变模型工具列表
+
+### 8. 全屏只读详情
+
+- `Enter` 进入全屏只读详情，复用 Pi 公开原生组件渲染
+- 默认显示 Pi 可展示的 Thinking 块，不显示内部隐私字段
+- 工具块用 `Ctrl+O` 展开
+- 自动跟随最新输出
+- `↑` / `↓`、`PgUp`、`PgDn`、`Home`、`End` 翻页与定位
+- `Tab` 切到下一个 agent，`Shift+Tab` 切到上一个 agent，界面给出方向提示
+- `Esc` 返回列表
+- 内容来自持久化历史与实时输出，不新建会话，不触发额外模型调用
+- 不承诺覆盖 Pi 宿主自身保留的行
+
 ## 验收与验证状态
 
-任务 01–05 已完成，4 + 2 工具接口的本地实现已通过自动化验证。先前已使用实际安装的 Pi 1.5.0 与隔离 mock provider 完成主 / 子进程链路冒烟，覆盖异步执行、自动唤醒、同一会话重启与历史恢复、不同父会话隔离、上下文 `20%` / `1M` 和同伴工具。测试覆盖主侧 4 个与子侧 2 个工具、持久化（包括真实 `custom_message`）、单子进程运行约束、静默 / 唤醒 / 挂起行为，旧发布版本仍在 `assets/` 路径上保持测试覆盖。完整套件 `pnpm test` 通过 247 项测试，共 48 个套件。扩展严格类型检查与根生产类型检查均无错误。宽测试配置 `tsconfig.test-runtime.json` 单独确认仍有 17 个类型错误，位于 `.pi/extensions/entire/index.ts` 1 处、`assets/.pi/extensions/subagent/index.ts` 4 处、`test/upgrade/decision-defaults.test.ts` 11 处和 `test/upgrade/diff-display.test.ts` 1 处。
+任务 01–05 已完成，4 + 2 工具接口的本地实现已通过自动化验证。先前已使用实际安装的 Pi 1.5.0 与隔离 mock provider 完成主 / 子进程链路冒烟，覆盖异步执行、自动唤醒、同一会话重启与历史恢复、不同父会话隔离、上下文 `20%` / `1M` 和同伴工具。测试覆盖主侧 4 个与子侧 2 个工具、持久化（包括真实 `custom_message`）、单子进程运行约束、静默 / 唤醒 / 挂起行为，旧发布版本仍在 `assets/` 路径上保持测试覆盖。
+
+`/subagents` 面板与全屏只读详情的本地实现已完成。变更前全量套件 `pnpm test` 通过 352 项，扩展严格类型检查通过，宽测试配置 `tsconfig.test-runtime.json` 仍有此前已知、未触碰部分的报错。真实 Pi 1.5.0 加合成会话 PTY 检查 42 项通过，覆盖无额外模型请求、`Esc` 还原焦点、`Tab` 在同一筛选列表内切换、`Ctrl+T` 显示的 Thinking 切换、`Ctrl+O` 展开工具输出、`Enter` 进入详情与自动跟随。大于 16MB 的 JSONL 测试覆盖累计所有实际 assistant 消息的 input + output + cacheRead + cacheWrite，不重复计入工具与摘要，并覆盖完整活动分支与增量追加、重载。
 
 下一步由用户在当前真实宿主 Pi 中重载扩展，并使用正常用户选择的 provider 重载原父会话进行实机手动验证。验证通过后再同步 `assets/` 的模板与扩展。当前实现没有发布，`@nicklin/pisquad@0.3.2` 仍代表最新发布版本。
 
@@ -129,7 +158,13 @@ bash 调用沿用 300s 默认超时。
 - [x] 同伴列表不含自身与状态字段
 - [x] `kill` 后历史可查，`delete` 后落盘数据消失
 - [x] 旧 `subagent` 工具与 single / parallel / chain 形态不再出现
-- [ ] 由用户在当前真实宿主 Pi 中重载扩展后手动重载原父会话，使用正常用户选择的 provider 确认 idle 子 agent 可用
+- [x] 本地 `/subagents` 面板可打开、实时刷新并列出统计与子 agent 条目
+- [x] 面板 `Tab` 切换全部与活跃，`Shift+K` 保留历史终止，`Shift+D` 永久删除，确认默认取消，不向主 Agent 发消息
+- [x] 用户实机验证面板列表的 delete 行为
+- [x] 面板列表展示累计 Tokens 并能从持久化历史回补，模型端 `subagent_query` 返回不变
+- [x] `Enter` 进入全屏只读详情，默认显示 Pi 可展示的 Thinking 块，工具块 `Ctrl+O` 展开，自动跟随，键位与切换行为符合约定
+- [x] 详情页分隔线将会话正文与顶部身份栏、底部状态栏分开，切换 agent 给出方向提示
+- [ ] 由用户在当前真实宿主 Pi 中重载扩展后手动重载原父会话，使用正常用户选择的 provider 确认 idle 子 agent 可用；跨重载保留与恢复仍待实机验证
 - [ ] 宿主验证通过后同步 `assets/` 的 agent 模板、skill 与 4 + 2 工具扩展实现
 
 相关文档：任务目录 `tasks/subagent-lifecycle/`，看板 [[current-state.md]]。

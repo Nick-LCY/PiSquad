@@ -35,10 +35,12 @@
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { openSubagentPanel, type PanelRow } from "./panel.js";
 import { SubagentManager, type ManagerResult, type SubagentNotification } from "./manager.js";
 import { registerPeerTools } from "./peer.js";
+import type { ViewerSnapshot } from "./viewer-data.js";
 
 /* -------------------------------------------------------------------------- */
 /*                              Environment                                   */
@@ -172,6 +174,16 @@ const ManageParams = Type.Object(
  */
 const managers = new Map<string, SubagentManager>();
 
+/**
+ * Panels that are currently open, one controller per open panel.
+ *
+ * The controller is aborted when the session shuts down (quit, session
+ * switch, session fork, extension reload). The panel then stops its
+ * timers, leaves the viewer overlay and never mounts the old list into
+ * the new host.
+ */
+const livePanels = new Set<AbortController>();
+
 /** Guard so the process exit hook is installed exactly once. */
 let exitHookInstalled = false;
 
@@ -233,7 +245,12 @@ function disposeAllManagers(): void {
  * The manager is scoped to the session id *and* the working directory:
  * a different directory means a different runtime.
  */
-function getManager(ctx: ExtensionToolContext, pi: ExtensionAPI): SubagentManager {
+type ManagerContext = {
+	cwd: string;
+	sessionManager?: { getSessionId?: () => string | undefined };
+};
+
+function getManager(ctx: ManagerContext, pi: ExtensionAPI): SubagentManager {
 	let sessionId = "unknown-session";
 	try {
 		sessionId = ctx.sessionManager?.getSessionId?.() ?? sessionId;
@@ -418,10 +435,82 @@ function registerMainTools(pi: ExtensionAPI): void {
 		},
 	});
 
+	// Open the local panel on demand. The panel captures run keys so stale
+	// actions cannot affect a newer run of an instance.
+	if (typeof pi.registerCommand === "function") {
+		pi.registerCommand("subagents", {
+			description: "Open the subagent session panel",
+			handler: async (_args: string, ctx: ExtensionCommandContext) => {
+				if (!ctx.hasUI) return;
+				const manager = getManager(ctx, pi);
+				const rowRunKeys = new Map<string, unknown>();
+				const panel = new AbortController();
+				livePanels.add(panel);
+				const actions = {
+					list: (): PanelRow[] => {
+						// `tokens` is an optional field of the panel row; the
+						// local type keeps this file compiling against a panel
+						// that does not know the field yet.
+						const rows: (PanelRow & { tokens?: number })[] = manager.list().map((record) => {
+							const runKey = manager.runKeyOf(record.id);
+							rowRunKeys.set(record.id, runKey);
+							return {
+								id: record.id,
+								agent: record.agent,
+								status: manager.statusOf(record.id) ?? "idle",
+								turns: record.turns,
+								context: record.context?.trim() || "-",
+								runKey,
+								tokens: manager.tokensOf(record.id),
+							};
+						});
+						for (const id of rowRunKeys.keys()) if (!rows.some((row) => row.id === id)) rowRunKeys.delete(id);
+						return rows;
+					},
+					// Read-only view data for the native viewer. It never
+					// writes, never opens a session and never wakes the
+					// agent - it only reads what is already on disk.
+					view: (id: string): ViewerSnapshot | undefined => manager.snapshot(id),
+					// The panel closes itself as soon as the runtime behind it
+					// is gone: the manager was disposed, replaced or the
+					// session ended.
+					liveness: (): boolean => managers.get(manager.sessionId) === manager,
+					kill: (id: string): void => {
+						const runKey = rowRunKeys.get(id);
+						if (managers.get(manager.sessionId) === manager) manager.killIfRun(id, runKey);
+					},
+					delete: (id: string): void => {
+						const runKey = rowRunKeys.get(id);
+						if (managers.get(manager.sessionId) === manager) manager.deleteIfRun(id, runKey);
+					},
+				};
+				try {
+					await openSubagentPanel(ctx, actions, { signal: panel.signal });
+				} finally {
+					livePanels.delete(panel);
+					// The panel (and with it the viewer) is closed: the parsed
+					// history is not needed any more and is released, so an idle
+					// session does not keep whole transcripts in memory.
+					manager.releaseViewerData();
+				}
+			},
+		});
+	}
+
 	// Session shutdown covers quit, session switch, session fork and the
 	// extension reload: every live child process is killed and every
 	// instance returns to idle.
 	pi.on("session_shutdown", async () => {
+		// Close the panels first: their timers stop, the viewer overlay
+		// leaves the screen and the old list is never mounted again.
+		for (const panel of livePanels) {
+			try {
+				panel.abort();
+			} catch {
+				// Never let a teardown failure escape.
+			}
+		}
+		livePanels.clear();
 		disposeAllManagers();
 	});
 

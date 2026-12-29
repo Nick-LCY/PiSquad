@@ -36,6 +36,14 @@ function context(cwd: string, sessionId: string): ExtensionToolContext {
 	return { cwd, sessionManager: { getSessionId: () => sessionId } } as unknown as ExtensionToolContext;
 }
 
+function registerAsMain(pi: ExtensionAPI): void {
+	const childId = process.env.PISQUAD_CHILD_ID;
+	delete process.env.PISQUAD_CHILD_ID;
+	try { subagentExtension(pi); } finally {
+		if (childId !== undefined) process.env.PISQUAD_CHILD_ID = childId;
+	}
+}
+
 async function call(fake: ReturnType<typeof fakePi>, name: string, params: any, ctx: ExtensionToolContext) {
 	const tool = fake.tools.get(name);
 	assert.ok(tool, `tool ${name} was registered`);
@@ -70,7 +78,7 @@ describe("subagent lifecycle tool surface", () => {
 	it("registers four main tools and validates calls using a fake Pi", async () => {
 		const cwd = project();
 		const fake = fakePi();
-		subagentExtension(fake.pi);
+		registerAsMain(fake.pi);
 		assert.deepEqual([...fake.tools.keys()].sort(), ["subagent_create", "subagent_manage", "subagent_prompt", "subagent_query"]);
 		const ctx = context(cwd, "surface-session");
 
@@ -92,7 +100,7 @@ describe("subagent lifecycle tool surface", () => {
 		const cwdA = project();
 		const cwdB = project();
 		const fake = fakePi();
-		subagentExtension(fake.pi);
+		registerAsMain(fake.pi);
 		await call(fake, "subagent_create", { agent: "worker", id: "same", description: "A" }, context(cwdA, "session-a"));
 		await call(fake, "subagent_create", { agent: "worker", id: "same", description: "B" }, context(cwdA, "session-b"));
 		await call(fake, "subagent_create", { agent: "worker", id: "same", description: "C" }, context(cwdB, "session-a"));
@@ -174,6 +182,28 @@ describe("subagent manager lifecycle", () => {
 		assert.equal(killed.handle.stopped, true);
 		assert.equal(deleted.handle.stopped, true);
 		assert.equal(shutdown.handle.stopped, true);
+		assert.deepEqual(notifications, []);
+	});
+
+	it("guards panel actions with run keys and keeps manual stop/delete silent", () => {
+		const starts: Parameters<typeof runtime>[2] = [];
+		const notifications: any[] = [];
+		const manager = runtime(project(), "panel-run-key-session", starts, notifications);
+		manager.create({ agent: "worker", id: "kill-panel", description: "kill", prompt: "go" });
+		const killed = starts[0]!;
+		const oldRunKey = manager.runKeyOf("kill-panel");
+		assert.equal(manager.killIfRun("kill-panel", oldRunKey! + 1), undefined);
+		assert.equal(killed.handle.stopped, false);
+		assert.equal(manager.killIfRun("kill-panel", oldRunKey)?.ok, true);
+		assert.equal(killed.handle.stopped, true);
+		killed.hooks.onSettled("late result");
+
+		manager.create({ agent: "worker", id: "delete-panel", description: "delete", prompt: "go" });
+		const deleted = starts[1]!;
+		const deleteRunKey = manager.runKeyOf("delete-panel");
+		assert.equal(manager.deleteIfRun("delete-panel", deleteRunKey)?.ok, true);
+		assert.equal(manager.get("delete-panel"), undefined);
+		deleted.hooks.onError("late error");
 		assert.deepEqual(notifications, []);
 	});
 

@@ -4,7 +4,7 @@
  * Every sub-agent belongs to the parent session that created it. The
  * parent session owns a private directory tree below the project root:
  *
- *   <cwd>/.pisquad/subagents/<parent-session>/
+ *   <cwd>/.pi/.pisquad/subagents/<parent-session>/
  *       registry.json                       # metadata of every agent
  *       <agent-dir>/session.jsonl           # native pi session transcript
  *       <agent-dir>/meta.json               # per-agent session metadata
@@ -20,13 +20,22 @@
  * - Nothing is written until the first agent is created: listing an empty
  *   store must not create directories, open sessions or touch the disk.
  * - The runtime directory is private (`0700` directories, `0600` files) and
- *   is excluded from git (`.pisquad/.gitignore` is (re)installed on demand,
- *   the project root `.gitignore` should ignore `/.pisquad/`).
+ *   is excluded from git: `<cwd>/.pi/.pisquad/subagents/.gitignore` holds a
+ *   single `*` rule that is scoped to that directory only. The pisquad
+ *   install state (`state.json`, `backups/`) lives next to it in
+ *   `<cwd>/.pi/.pisquad/` and is never read or written by the runtime.
  */
 
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import {
+	assistantTimestamp,
+	assistantUsage,
+	emptyUsage,
+	type ViewerEntry,
+	type ViewerUsage,
+} from "./viewer-data.js";
 
 /** One sub-agent as tracked by the registry. */
 export interface AgentRecord {
@@ -48,11 +57,15 @@ export interface AgentRecord {
 	context: string;
 }
 
-const RUNTIME_DIR_NAME = ".pisquad";
+/** Project configuration directory of the host (`<cwd>/.pi`). */
+const PROJECT_CONFIG_DIR_NAME = ".pi";
+/** Pisquad's own directory inside the project configuration (`<cwd>/.pi/.pisquad`). */
+const PISQUAD_DIR_NAME = ".pisquad";
 const SUBAGENTS_DIR_NAME = "subagents";
 const REGISTRY_FILE = "registry.json";
 const META_FILE = "meta.json";
 const SESSION_FILE = "session.jsonl";
+const GITIGNORE_FILE = ".gitignore";
 
 /** Current on-disk registry schema version. */
 const REGISTRY_VERSION = 1;
@@ -67,6 +80,12 @@ const MAX_TRANSCRIPT_LINES = 50;
 const MAX_TRANSCRIPT_LINE_CHARS = 400;
 /** Maximum number of bytes read from the tail of a session file. */
 const MAX_TRANSCRIPT_READ_BYTES = 1024 * 1024;
+/** Maximum number of session files whose counters are kept in memory. */
+const MAX_CACHED_SESSION_READERS = 64;
+/** Maximum number of session histories kept parsed in memory at the same time. */
+const MAX_RESIDENT_HISTORIES = 2;
+/** Chunk size used while streaming a session file. */
+const SESSION_READ_CHUNK = 256 * 1024;
 
 /** Manual ids must match this pattern (case sensitive, no dots / slashes). */
 const MANUAL_ID_PATTERN = /^[a-zA-Z0-9-]+$/;
@@ -172,11 +191,10 @@ function atomicWriteFile(file: string, content: string): void {
 	}
 }
 
-/**
- * Read at most `MAX_TRANSCRIPT_READ_BYTES` from the end of a file. A file
- * that is larger than the cap is read from the tail; the first (probably
- * truncated) line is dropped by the caller.
- */
+/* -------------------------------------------------------------------------- */
+/*                                  Helpers                                   */
+/* -------------------------------------------------------------------------- */
+
 function readTail(file: string): string {
 	let size: number;
 	try {
@@ -374,6 +392,97 @@ function renderMessage(message: unknown): string | null {
 }
 
 /* -------------------------------------------------------------------------- */
+/*                              Session file view                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Cumulative token counters of one agent's session file.
+ *
+ * The counters only contain the usage of the *assistant* messages - the
+ * actual model invocations of the instance. Compaction summaries, tool
+ * results and `usage` records are not added on top: they would count the
+ * same batch of tokens twice.
+ */
+export interface SessionUsageState {
+	/** Cumulative token counters. */
+	usage: ViewerUsage;
+	/**
+	 * Timestamp of the newest assistant message that is already committed.
+	 *
+	 * A live message with an older timestamp is already on disk and must
+	 * not be added a second time.
+	 */
+	lastAssistantTimestamp: number;
+	/** Bumped whenever the counters changed. */
+	version: number;
+}
+
+/**
+ * Internal state of one session file.
+ *
+ * The reader keeps a byte cursor, so a growing file is only read from the
+ * place where the last read stopped. That keeps a frequently polled
+ * viewer cheap and keeps a huge session out of the memory until somebody
+ * really asks for its history.
+ */
+interface SessionReader {
+	/** Size of the file when it was read the last time. */
+	size: number;
+	/** Modification time when it was read the last time. */
+	mtimeMs: number;
+	/** Number of bytes that are already counted. */
+	offset: number;
+	/** Cumulative token counters. */
+	usage: ViewerUsage;
+	/** Timestamp of the newest counted assistant message. */
+	lastAssistantTimestamp: number;
+	/** The parsed history - only while it is actually needed. */
+	entries: ViewerEntry[] | undefined;
+	/** Version of the reader (bumped whenever its content changed). */
+	version: number;
+}
+
+/**
+ * Read the bytes `[start, end)` of a file.
+ *
+ * The file is read in chunks, so a huge session never has to be held in
+ * memory as one string.
+ */
+function readBytes(file: string, start: number, end: number): Buffer {
+	const length = end - start;
+	if (length <= 0) return Buffer.alloc(0);
+	const fd = fs.openSync(file, "r");
+	try {
+		const chunks: Buffer[] = [];
+		const buffer = Buffer.allocUnsafe(Math.min(SESSION_READ_CHUNK, length));
+		let position = start;
+		while (position < end) {
+			const wanted = Math.min(buffer.length, end - position);
+			const read = fs.readSync(fd, buffer, 0, wanted, position);
+			if (read <= 0) break;
+			chunks.push(Buffer.from(buffer.subarray(0, read)));
+			position += read;
+		}
+		return chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks);
+	} finally {
+		fs.closeSync(fd);
+	}
+}
+
+/**
+ * Split a byte buffer into its complete lines.
+ *
+ * A trailing partial line is *not* returned: it may still be written.
+ * `consumed` is the number of bytes the complete lines occupy.
+ */
+function splitLines(buffer: Buffer): { lines: string[]; consumed: number } {
+	const lastBreak = buffer.lastIndexOf(0x0a);
+	if (lastBreak < 0) return { lines: [], consumed: 0 };
+	const text = buffer.subarray(0, lastBreak).toString("utf-8");
+	return { lines: text.split("\n"), consumed: lastBreak + 1 };
+}
+
+/* -------------------------------------------------------------------------- */
 /*                                AgentStore                                  */
 /* -------------------------------------------------------------------------- */
 
@@ -389,6 +498,19 @@ export class AgentStore {
 	/** Id of the parent session that owns these agents. */
 	readonly sessionId: string;
 
+	/**
+	 * Counters and (optionally) the parsed history of the session files.
+	 *
+	 * The cache is keyed by the file state (size + mtime), so a refresh
+	 * only re-reads a file that actually changed. It is bounded and
+	 * disposable: it holds nothing that is not already on disk.
+	 */
+	private readonly sessionReaders = new Map<string, SessionReader>();
+	/** Ids of the histories that are currently resident, oldest first. */
+	private readonly residentHistories: string[] = [];
+	/** Counter that is bumped whenever a session file changed. */
+	private sessionFileVersion = 0;
+
 	constructor(cwd: string, sessionId: string) {
 		if (typeof cwd !== "string" || cwd.trim() === "") {
 			throw new Error("AgentStore requires a working directory.");
@@ -402,22 +524,22 @@ export class AgentStore {
 
 	/* ------------------------------ paths ------------------------------ */
 
-	/** `<cwd>/.pisquad` */
-	get runtimeDir(): string {
-		return path.join(this.cwd, RUNTIME_DIR_NAME);
+	/** `<cwd>/.pi/.pisquad` — pisquad's own directory (shared with the CLI). */
+	get pisquadDir(): string {
+		return path.join(this.cwd, PROJECT_CONFIG_DIR_NAME, PISQUAD_DIR_NAME);
 	}
 
-	/** `<cwd>/.pisquad/subagents` */
+	/** `<cwd>/.pi/.pisquad/subagents` */
 	get agentsRootDir(): string {
-		return path.join(this.runtimeDir, SUBAGENTS_DIR_NAME);
+		return path.join(this.pisquadDir, SUBAGENTS_DIR_NAME);
 	}
 
-	/** `<cwd>/.pisquad/subagents/<parent-session>` */
+	/** `<cwd>/.pi/.pisquad/subagents/<parent-session>` */
 	get sessionDir(): string {
 		return path.join(this.agentsRootDir, encodeSegment(this.sessionId));
 	}
 
-	/** `<cwd>/.pisquad/subagents/<parent-session>/registry.json` */
+	/** `<cwd>/.pi/.pisquad/subagents/<parent-session>/registry.json` */
 	get registryPath(): string {
 		return path.join(this.sessionDir, REGISTRY_FILE);
 	}
@@ -503,18 +625,26 @@ export class AgentStore {
 
 	/**
 	 * (Re)install the nested `.gitignore` that keeps the runtime data out of
-	 * version control. An existing file is never overwritten.
+	 * version control.
+	 *
+	 * The rule lives in `<cwd>/.pi/.pisquad/subagents/.gitignore` and is
+	 * scoped to that directory: it protects the sub-agent data without
+	 * touching `<cwd>/.pi/.pisquad/.gitignore` (which belongs to the
+	 * install / upgrade flow and holds the `backups/` rule) and without
+	 * touching `state.json` or `backups/`.
+	 *
+	 * An existing file is never overwritten.
 	 */
 	private installGitIgnore(): void {
-		const file = path.join(this.runtimeDir, ".gitignore");
+		const file = path.join(this.agentsRootDir, GITIGNORE_FILE);
 		try {
 			if (fs.existsSync(file)) return;
 		} catch {
 			/* fall through and try to write */
 		}
 		try {
-			ensurePrivateDir(this.runtimeDir);
-			fs.writeFileSync(file, "*\n", { encoding: "utf-8", mode: 0o600 });
+			ensurePrivateDir(this.agentsRootDir);
+			fs.writeFileSync(file, "*\n", { encoding: "utf-8", mode: 0o600, flag: "wx" });
 		} catch {
 			/* best effort — never fail a create because of git metadata */
 		}
@@ -703,7 +833,207 @@ export class AgentStore {
 		return rendered.slice(-count).join("\n");
 	}
 
+	/**
+	 * Cumulative token counters of the native session file of an agent.
+	 *
+	 * This is the cheap path: the file is streamed from the place where the
+	 * last read stopped and only the counters are kept - the history itself
+	 * stays on disk. `SessionManager` is never involved, so reading it
+	 * cannot create a session, move a leaf or write anything.
+	 */
+	sessionUsage(id: string): SessionUsageState {
+		const reader = this.readerFor(id);
+		return {
+			usage: { ...reader.usage },
+			lastAssistantTimestamp: reader.lastAssistantTimestamp,
+			version: reader.version,
+		};
+	}
+
+	/**
+	 * The complete history of the native session file of an agent.
+	 *
+	 * The history is parsed on demand and kept in memory only while it is
+	 * used. A huge session is therefore never held in memory just because
+	 * somebody looked at the token counter of the agent.
+	 */
+	sessionEntries(id: string): ViewerEntry[] {
+		const reader = this.readerFor(id);
+		if (!reader.entries) this.loadHistory(id, reader);
+		return reader.entries ?? [];
+	}
+
+	/**
+	 * Release the histories that are kept in memory.
+	 *
+	 * The counters survive (they are tiny), the parsed histories do not.
+	 * The next request for a history simply parses the file again.
+	 */
+	releaseHistories(): void {
+		for (const reader of this.sessionReaders.values()) reader.entries = undefined;
+		this.residentHistories.length = 0;
+	}
+
 	/* ---------------------------- internals ---------------------------- */
+
+	/**
+	 * The reader of one session file, updated to the current file state.
+	 */
+	private readerFor(id: string): SessionReader {
+		const file = path.join(this.agentDir(id), SESSION_FILE);
+
+		let size = -1;
+		let mtimeMs = -1;
+		try {
+			const stats = fs.statSync(file);
+			size = stats.size;
+			mtimeMs = stats.mtimeMs;
+		} catch {
+			// A missing file is a valid state: the agent has no history yet.
+		}
+
+		let reader = this.sessionReaders.get(id);
+		if (!reader) {
+			reader = {
+				size: -1,
+				mtimeMs: -1,
+				offset: 0,
+				usage: emptyUsage(),
+				lastAssistantTimestamp: 0,
+				entries: undefined,
+				version: 0,
+			};
+			this.sessionReaders.set(id, reader);
+			this.trimReaders();
+		}
+
+		if (reader.size === size && reader.mtimeMs === mtimeMs) return reader;
+		this.updateReader(reader, file, size, mtimeMs);
+		return reader;
+	}
+
+	/**
+	 * Bring a reader in line with the file on disk.
+	 *
+	 * A session file is append-only, so a growing file is continued at the
+	 * byte cursor. A file that shrank (or that was rewritten with the same
+	 * size) is read from the beginning again.
+	 */
+	private updateReader(reader: SessionReader, file: string, size: number, mtimeMs: number): void {
+		const grew = reader.size >= 0 && size > reader.size;
+		if (!grew) {
+			// The file was truncated or rewritten: start over.
+			reader.offset = 0;
+			reader.usage = emptyUsage();
+			reader.lastAssistantTimestamp = 0;
+			if (reader.entries) reader.entries = [];
+		}
+
+		const intact = this.applyRange(reader, file, reader.offset, size);
+		if (!intact && reader.offset > 0) {
+			// A malformed line in the middle: the file was rewritten.
+			reader.offset = 0;
+			reader.usage = emptyUsage();
+			reader.lastAssistantTimestamp = 0;
+			if (reader.entries) reader.entries = [];
+			this.applyRange(reader, file, 0, size);
+		}
+
+		reader.size = size;
+		reader.mtimeMs = mtimeMs;
+		this.bumpVersion(reader);
+	}
+
+	/**
+	 * Read a byte range of the session file and count it.
+	 *
+	 * Returns `false` when a line could not be parsed - that only happens
+	 * when the file was rewritten behind our back.
+	 */
+	private applyRange(reader: SessionReader, file: string, start: number, end: number): boolean {
+		if (end <= start) return true;
+		const buffer = readBytes(file, start, end);
+		const { lines, consumed } = splitLines(buffer);
+		if (consumed === 0) return true;
+
+		let intact = true;
+		for (const line of lines) {
+			const trimmed = line.trim();
+			if (!trimmed) continue;
+
+			let parsed: unknown;
+			try {
+				parsed = JSON.parse(trimmed);
+			} catch {
+				intact = false;
+				continue;
+			}
+			if (!isPlainObject(parsed)) continue;
+			const type = typeof parsed.type === "string" ? parsed.type : "";
+			if (!type) continue;
+
+			const entry = { ...parsed, type } as ViewerEntry;
+			if (reader.entries) reader.entries.push(entry);
+
+			const usage = assistantUsage(entry);
+			if (!usage) continue;
+			reader.usage.input += usage.input;
+			reader.usage.output += usage.output;
+			reader.usage.cacheRead += usage.cacheRead;
+			reader.usage.cacheWrite += usage.cacheWrite;
+
+			const timestamp = assistantTimestamp(entry);
+			if (timestamp > reader.lastAssistantTimestamp) reader.lastAssistantTimestamp = timestamp;
+		}
+
+		reader.offset = start + consumed;
+		return intact;
+	}
+
+	/**
+	 * Parse the whole history of one agent and keep it in memory.
+	 *
+	 * Only a couple of histories are kept at the same time - the history of
+	 * an agent that nobody looks at is released again. The version is not
+	 * bumped: the content of the file did not change, only the place where
+	 * it is kept.
+	 */
+	private loadHistory(id: string, reader: SessionReader): void {
+		reader.offset = 0;
+		reader.usage = emptyUsage();
+		reader.lastAssistantTimestamp = 0;
+		reader.entries = [];
+
+		const file = path.join(this.agentDir(id), SESSION_FILE);
+		this.applyRange(reader, file, 0, reader.size);
+
+		const known = this.residentHistories.indexOf(id);
+		if (known >= 0) this.residentHistories.splice(known, 1);
+		this.residentHistories.push(id);
+		while (this.residentHistories.length > MAX_RESIDENT_HISTORIES) {
+			const oldest = this.residentHistories.shift();
+			if (oldest === undefined) break;
+			const other = this.sessionReaders.get(oldest);
+			if (other) other.entries = undefined;
+		}
+	}
+
+	/** Bump the version of a reader (and of the store). */
+	private bumpVersion(reader: SessionReader): void {
+		this.sessionFileVersion += 1;
+		reader.version = this.sessionFileVersion;
+	}
+
+	/** Drop the readers of the agents that are not used any more. */
+	private trimReaders(): void {
+		while (this.sessionReaders.size > MAX_CACHED_SESSION_READERS) {
+			const oldest = this.sessionReaders.keys().next();
+			if (oldest.done) break;
+			this.sessionReaders.delete(oldest.value);
+			const index = this.residentHistories.indexOf(oldest.value);
+			if (index >= 0) this.residentHistories.splice(index, 1);
+		}
+	}
 
 	/**
 	 * Parse a session file into rendered transcript lines. Malformed and

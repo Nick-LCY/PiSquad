@@ -12,6 +12,16 @@
 
 这三类都属于**运行时产物**，归 pisquad 自己管，不属于用户项目内容。
 
+此外，同一目录下还有 `subagents/`，由子 agent 扩展写入，与上述三类互不干扰。它不属于 install / upgrade 管理的产物，详见 PRD [[prds/subagent-lifecycle.md]] 与 ADR [[architecture/decisions/0005-subagent-lifecycle.md]]。
+
+### subagents/
+
+子 agent 扩展把子会话历史与会话元数据写在 `.pi/.pisquad/subagents/`，按父会话分目录。运行期只使用这一处，不读、不写 `state.json`、`backups/` 与 `.pi/.pisquad/.gitignore`，install / upgrade 流程也不触碰该目录。没有安装 state 的下游同样能正常工作。
+
+该目录自带 `.gitignore`，内容为单行 `*`，只在文件不存在时创建，绝不覆盖已有文件，作用范围仅 `subagents/` 及其子目录。
+
+根 `.gitignore` 中保留 `.pi/.pisquad/`，旧的 `/.pisquad/` 规则已删除。旧目录自带的 `.gitignore`（内容 `*`）继续保护它，`git status` 不会出现旧会话。
+
 ## state.json schema
 
 文件路径：`<target>/.pi/.pisquad/state.json`
@@ -95,7 +105,7 @@ docs/README.md
   ```
   .pi/.pisquad/
   ```
-- 但**不**包含 `state.json` 之外的任何 pisquad 写入路径——pisquad 只往这一处写
+- 但**不**包含 `state.json` 之外的任何 pisquad 写入路径——pisquad 只往这一处写。子 agent 扩展写入的 `subagents/` 由该目录自带的 `.gitignore` 单独保护
 
 > **嵌套 `.gitignore`（0.2.1）**：`writeState()` 会在 `.pi/.pisquad/.gitignore` 写入 `backups/`。该文件由 pisquad 自动管理，不存在时创建、已存在时不覆盖。根 `.gitignore` 仍使用 `.pi/.pisquad/` 忽略整个目录；嵌套规则作为防御深度，确保即便根规则被修改，backups 也不会被 git 追踪。
 

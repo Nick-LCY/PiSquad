@@ -44,6 +44,16 @@
 import { AgentStore, type AgentRecord } from "./store.js";
 import { resolveSkillPaths, resolveTemplate } from "./agents.js";
 import { startRun as defaultStartRun } from "./runner.js";
+import {
+	addUsage,
+	buildSnapshot,
+	emptyUsage,
+	liveUsageOf,
+	usageTotal,
+	type LiveRunState,
+	type ViewerSnapshot,
+	type ViewerUsage,
+} from "./viewer-data.js";
 
 /* -------------------------------------------------------------------------- */
 /*                              Local contracts                               */
@@ -86,6 +96,11 @@ export interface RunHandle {
 	stop: () => void;
 	/** Trailing output of the run. */
 	tail: () => string;
+	/**
+	 * Live state of the run: the part of the history that is not in the
+	 * session file yet. Optional - a fake runner may not provide it.
+	 */
+	liveState?: () => LiveRunState;
 }
 
 /** Options handed to the runner when a run starts. */
@@ -166,6 +181,9 @@ export const DEFAULT_TRANSCRIPT_LINES = 10;
 /** Upper bound for transcript lines, to keep tool results readable. */
 export const MAX_TRANSCRIPT_LINES = 50;
 
+/** Upper bound for the number of cached viewer snapshots. */
+const MAX_VIEWER_CACHE = 4;
+
 /* -------------------------------------------------------------------------- */
 /*                                  Helpers                                   */
 /* -------------------------------------------------------------------------- */
@@ -213,6 +231,24 @@ interface AgentState {
 	 * instance is killed or deleted, so stale callbacks are ignored.
 	 */
 	epoch: number;
+	/** Template the instance was created from (cached for the viewer). */
+	agent: string;
+	/** Model pinned for the instance (cached for the viewer). */
+	model: string;
+	/** Cumulative model turns (cached for the viewer). */
+	turns: number;
+	/** Context usage rendering (cached for the viewer). */
+	context: string;
+}
+
+/** Cached viewer snapshot of one instance. */
+interface ViewerCacheEntry {
+	fileVersion: number;
+	liveRevision: number;
+	status: AgentStatus;
+	turns: number;
+	context: string;
+	snapshot: ViewerSnapshot;
 }
 
 /**
@@ -233,6 +269,8 @@ export class SubagentManager {
 	private readonly states = new Map<string, AgentState>();
 	/** Every id ever handed out in this session; ids are never reused. */
 	private readonly usedIds = new Set<string>();
+	/** Cached viewer snapshots, keyed by instance id. */
+	private readonly viewerCache = new Map<string, ViewerCacheEntry>();
 	private disposed = false;
 
 	constructor(options: SubagentManagerOptions) {
@@ -252,6 +290,10 @@ export class SubagentManager {
 				handle: null,
 				pending: [],
 				epoch: 0,
+				agent: record.agent,
+				model: record.model,
+				turns: record.turns,
+				context: record.context,
 			});
 		}
 	}
@@ -273,6 +315,113 @@ export class SubagentManager {
 	/** Current lifecycle state of one instance. */
 	statusOf(id: string): AgentStatus | undefined {
 		return this.states.get(id)?.status;
+	}
+
+	/** Stable identity of the current run, changed whenever a run starts or is stopped. */
+	runKeyOf(id: string): number | undefined {
+		return this.states.get(id)?.epoch;
+	}
+
+	/* ---------------------------------------------------------------- */
+	/*                            Viewer data                           */
+	/* ---------------------------------------------------------------- */
+
+	/**
+	 * Read-only snapshot of one instance for the native viewer.
+	 *
+	 * The snapshot is built from the persisted native session file plus
+	 * the live state of a running child. Nothing is written, no session
+	 * is opened and the agent is never woken up.
+	 *
+	 * The result is cached: as long as neither the session file nor the
+	 * live state changed, the very same snapshot (with the same revision)
+	 * is returned, which keeps a fast poll cheap.
+	 */
+	snapshot(id: string): ViewerSnapshot | undefined {
+		const state = this.states.get(id);
+		if (!state) return undefined;
+
+		// The counters are cheap (they are streamed from the file cursor),
+		// the history is only parsed when somebody really looks at it.
+		const counters = this.store.sessionUsage(id);
+		const live = this.liveStateOf(id);
+		const liveRevision = live?.revision ?? -1;
+		const cached = this.viewerCache.get(id);
+		if (
+			cached &&
+			cached.fileVersion === counters.version &&
+			cached.liveRevision === liveRevision &&
+			cached.status === state.status &&
+			cached.turns === state.turns &&
+			cached.context === state.context
+		) {
+			return cached.snapshot;
+		}
+
+		const snapshot = buildSnapshot({
+			meta: {
+				id: state.id,
+				agent: state.agent,
+				model: state.model,
+				status: state.status,
+				turns: state.turns,
+				context: state.context,
+			},
+			fileEntries: this.store.sessionEntries(id),
+			fileUsage: counters.usage,
+			committedAssistantTimestamp: counters.lastAssistantTimestamp,
+			live,
+			revision: cached?.snapshot.revision,
+		});
+
+		this.viewerCache.set(id, {
+			fileVersion: counters.version,
+			liveRevision,
+			status: state.status,
+			turns: state.turns,
+			context: state.context,
+			snapshot,
+		});
+		// Bounded cache: the oldest entry is dropped when it overflows.
+		while (this.viewerCache.size > MAX_VIEWER_CACHE) {
+			const oldest = this.viewerCache.keys().next();
+			if (oldest.done) break;
+			this.viewerCache.delete(oldest.value);
+		}
+		return snapshot;
+	}
+
+	/**
+	 * Cumulative number of tokens one instance used since it was created.
+	 *
+	 * The number is the raw sum of `input + output + cacheRead +
+	 * cacheWrite` of every recorded model invocation. It is derived from
+	 * the persisted session file, so instances that existed before this
+	 * feature report their history automatically.
+	 */
+	tokensOf(id: string): number {
+		return usageTotal(this.usageOf(id));
+	}
+
+	/** Cumulative token counters of one instance. */
+	private usageOf(id: string): ViewerUsage {
+		const counters = this.store.sessionUsage(id);
+		const live = this.liveStateOf(id);
+		return addUsage(
+			counters.usage,
+			liveUsageOf(live?.entries ?? [], counters.lastAssistantTimestamp),
+		);
+	}
+
+	/**
+	 * Release the history that the viewer kept in memory.
+	 *
+	 * The token counters survive (they are tiny); the parsed histories do
+	 * not. The next request for a history simply parses the file again.
+	 */
+	releaseViewerData(): void {
+		this.viewerCache.clear();
+		this.store.releaseHistories();
 	}
 
 	/* ---------------------------------------------------------------- */
@@ -360,14 +509,21 @@ export class SubagentManager {
 			handle: null,
 			pending: [],
 			epoch: 0,
+			agent: record.agent,
+			model: record.model,
+			turns: 0,
+			context: "",
 		});
 
 		// The session default is the only model whose window we know
 		// before the first turn: seed the context usage so the listing
 		// shows the window of a fresh instance too.
 		if (usesSessionDefault && defaults?.contextWindow && defaults.contextWindow > 0) {
+			const seeded = `0%/${formatWindow(defaults.contextWindow)}`;
 			try {
-				this.store.update(record.id, { context: `0%/${formatWindow(defaults.contextWindow)}` });
+				this.store.update(record.id, { context: seeded });
+				const state = this.states.get(record.id);
+				if (state) state.context = seeded;
 			} catch {
 				// A missing record is not fatal here.
 			}
@@ -552,6 +708,20 @@ export class SubagentManager {
 		return { ok: true, text: `Resumed agent ${id}.`, details: { id, status: state.status } };
 	}
 
+	/** Stop a run only if the panel row still refers to its current epoch. */
+	killIfRun(id: string, runKey: unknown): ManagerResult | undefined {
+		const state = this.states.get(id);
+		if (!state || runKey !== state.epoch || this.disposed) return undefined;
+		return this.kill(id);
+	}
+
+	/** Delete an instance only if the panel row still refers to its current epoch. */
+	deleteIfRun(id: string, runKey: unknown): ManagerResult | undefined {
+		const state = this.states.get(id);
+		if (!state || runKey !== state.epoch || this.disposed) return undefined;
+		return this.delete(id);
+	}
+
 	/** Stop the running process; the instance returns to idle. */
 	kill(id: string): ManagerResult {
 		if (this.disposed) return { ok: false, error: "the subagent runtime for this session was shut down" };
@@ -587,6 +757,7 @@ export class SubagentManager {
 
 		this.stopState(state);
 		this.states.delete(id);
+		this.viewerCache.delete(id);
 		try {
 			this.store.delete(id);
 		} catch (error) {
@@ -618,6 +789,23 @@ export class SubagentManager {
 	/* ---------------------------------------------------------------- */
 	/*                              Internals                            */
 	/* ---------------------------------------------------------------- */
+
+	/**
+	 * Live state of the running child of one instance.
+	 *
+	 * Returns `undefined` when the instance is idle: everything that
+	 * happened then is already in the session file.
+	 */
+	private liveStateOf(id: string): LiveRunState | undefined {
+		const state = this.states.get(id);
+		if (!state || !state.handle) return undefined;
+		try {
+			return state.handle.liveState?.();
+		} catch {
+			// A broken runner must never break the viewer.
+			return undefined;
+		}
+	}
 
 	/**
 	 * Validate skill names against the skills visible to the session.
@@ -761,11 +949,12 @@ export class SubagentManager {
 		if (this.disposed || state.epoch !== epoch) return;
 		const record = this.store.get(state.id);
 		if (!record) return;
+		const turns = record.turns + 1;
+		const rendered = typeof context === "string" ? context : String(context ?? "");
+		state.turns = turns;
+		state.context = rendered;
 		try {
-			this.store.update(state.id, {
-				turns: record.turns + 1,
-				context: typeof context === "string" ? context : String(context ?? ""),
-			});
+			this.store.update(state.id, { turns, context: rendered });
 		} catch {
 			// A missing record means the instance was deleted while the
 			// run was still winding down; nothing to update.

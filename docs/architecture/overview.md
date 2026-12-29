@@ -68,7 +68,7 @@ pi-squad 是一套基于 pi coding agent 的可复用多 Agent、文档驱动开
 
 | 扩展 | 作用 |
 |---|---|
-| subagent | 本地实现为子 agent 生命周期与工具接口升级。主侧 4 个工具 `subagent_create` / `subagent_prompt` / `subagent_query` / `subagent_manage` 管创建、投递、查询、管理，子侧 2 个工具 `agent_list` / `agent_send` 管同伴发现与通信。任务异步执行，结果经 `pi.sendMessage` 被动唤醒主会话。idle 零进程，running 一个 Pi RPC 子进程，suspended 沿用 600s 冻结判定。尚未同步到 `assets/`，也未发布；见 ADR [[architecture/decisions/0005-subagent-lifecycle.md]] |
+| subagent | 本地实现为子 agent 生命周期与工具接口升级。主侧 4 个工具 `subagent_create` / `subagent_prompt` / `subagent_query` / `subagent_manage` 管创建、投递、查询、管理，子侧 2 个工具 `agent_list` / `agent_send` 管同伴发现与通信。任务异步执行，结果经 `pi.sendMessage` 被动唤醒主会话。idle 零进程，running 一个 Pi RPC 子进程，suspended 沿用 600s 冻结判定。子会话数据落在 `.pi/.pisquad/subagents/`，项目本地有 `/subagents` 面板与全屏只读详情。尚未同步到 `assets/`，也未发布；见 ADR [[architecture/decisions/0005-subagent-lifecycle.md]] |
 | bash-guard | 订阅 tool_call，给 `bash` 调用兜底 300s 默认超时（env `BASH_GUARD_DEFAULT_TIMEOUT_S` 可覆写；显式传值原样尊重不封顶）；对主 agent 与子 agent 的 `bash` 同等生效 |
 | codegraph | 包装 codegraph CLI，注册 8 个代码图查询工具（explore / node / query / status / files / callers / callees / impact） |
 | entire | 把 pi 会话事件桥接到外部 Entire CLI（由 Entire 负责 checkpoint / rewind），并给 `bash` 注入 `GIT_TERMINAL_PROMPT=0` 防止交互卡死 |

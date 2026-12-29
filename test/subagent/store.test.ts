@@ -89,6 +89,7 @@ describe("AgentStore · lifecycle", () => {
 		assert.deepEqual(store.list(), []);
 		assert.equal(store.get("1"), undefined);
 		assert.equal(existsSync(join(cwd, ".pisquad")), false);
+		assert.equal(existsSync(join(cwd, ".pi", ".pisquad")), false);
 	});
 
 	it("creates agents with monotonic numeric ids starting at 1", () => {
@@ -279,9 +280,13 @@ describe("AgentStore · lifecycle", () => {
 		const store = new AgentStore(cwd, "session-a");
 		store.create({ agent: "w", description: "", model: "", skills: [], systemPrompt: "p" });
 
-		const gitignore = join(cwd, ".pisquad", ".gitignore");
+		const gitignore = join(cwd, ".pi", ".pisquad", "subagents", ".gitignore");
 		assert.ok(existsSync(gitignore));
 		assert.equal(readFileSync(gitignore, "utf-8").trim(), "*");
+
+		// The install state of the CLI is never touched by the runtime.
+		assert.equal(existsSync(join(cwd, ".pi", ".pisquad", ".gitignore")), false);
+		assert.equal(existsSync(join(cwd, ".pisquad")), false);
 
 		if (process.platform !== "win32") {
 			const mode = statSync(store.sessionDir).mode & 0o777;

@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentRecord } from "./store.js";
+import type { LiveRunState, LiveToolState, ViewerEntry } from "./viewer-data.js";
 import {
 	collectDescendantPids,
 	freezeProcessGroup,
@@ -25,6 +26,14 @@ export interface RunHandle {
 	resume: () => void;
 	stop: () => void;
 	tail: () => string;
+	/**
+	 * Live state of the run: the part of the history that is not in the
+	 * session file yet (in-flight assistant text, thinking and tool
+	 * results that are still running).
+	 *
+	 * Optional: a fake runner may not provide it.
+	 */
+	liveState?: () => LiveRunState;
 }
 export interface RunOptions {
 	agent: AgentRecord;
@@ -39,6 +48,10 @@ const MAX_TAIL_CHARS = 12_000;
 const STARTUP_TIMEOUT_MS = 30_000;
 const RESPONSE_TIMEOUT_MS = 30_000;
 const SETTLE_EXIT_TIMEOUT_MS = 5_000;
+/** Maximum number of tool executions kept in the live state of a run. */
+const MAX_LIVE_TOOLS = 50;
+/** Maximum number of characters kept per live tool output. */
+const MAX_LIVE_TOOL_CHARS = 32_000;
 const envTimeout = Number(process.env.SUBAGENT_IDLE_TIMEOUT_MS);
 const IDLE_TIMEOUT_MS = Number.isFinite(envTimeout) && envTimeout > 0 ? envTimeout : DEFAULT_IDLE_TIMEOUT_MS;
 
@@ -119,6 +132,126 @@ export function startRun(options: RunOptions, hooks: RunHooks): RunHandle {
 	let pendingFinal = false;
 	const responseWaiters = new Map<string, { resolve: (record: any) => void; timer: NodeJS.Timeout }>();
 	let requestSeq = 0;
+
+	// ------------------------------------------------------------------
+	// Live state (read-only viewer)
+	//
+	// The session file only receives a message once it is complete. To be
+	// able to watch a running instance, the runner keeps the part of the
+	// history that is not committed yet: the assistant message that is
+	// currently streamed (text, thinking and tool calls) and the tool
+	// executions that are still running.
+	//
+	// The state is rebuilt lazily, so a poll that finds nothing new costs
+	// nothing.
+	// ------------------------------------------------------------------
+	let liveAssistant: any = null;
+	let liveAssistantFinal = false;
+	const liveParts = new Map<number, { kind: "text" | "thinking"; text: string }>();
+	const liveToolCalls = new Map<number, any>();
+	const liveTools = new Map<string, LiveToolState>();
+	let liveCache: LiveRunState | undefined;
+	let liveRevision = 0;
+	let liveDirty = true;
+
+	const invalidateLive = () => {
+		liveDirty = true;
+	};
+	/**
+	 * Keep a tool output bounded.
+	 *
+	 * A long running tool can produce megabytes of output; the live state
+	 * only keeps the tail of it, so the memory of a run stays bounded.
+	 */
+	const boundText = (text: string): string => {
+		if (text.length <= MAX_LIVE_TOOL_CHARS) return text;
+		return `…(truncated)\n${text.slice(-MAX_LIVE_TOOL_CHARS)}`;
+	};
+	/** Text of a tool result (string or content block array). */
+	const resultText = (value: unknown): string => {
+		if (typeof value === "string") return boundText(value);
+		if (!value || typeof value !== "object") return "";
+		const content = (value as { content?: unknown }).content;
+		if (typeof content === "string") return boundText(content);
+		if (!Array.isArray(content)) return "";
+		const parts: string[] = [];
+		for (const block of content) {
+			if (!block || typeof block !== "object") continue;
+			const typed = block as { type?: unknown; text?: unknown };
+			if (typed.type === "text" && typeof typed.text === "string") parts.push(typed.text);
+		}
+		return boundText(parts.join(""));
+	};
+	/** Compose the content array of the assistant message that is streamed. */
+	const composeLiveContent = (): any[] => {
+		const indices = new Set<number>([...liveParts.keys(), ...liveToolCalls.keys()]);
+		const content: any[] = [];
+		for (const index of [...indices].sort((a, b) => a - b)) {
+			const call = liveToolCalls.get(index);
+			if (call) {
+				content.push(call);
+				continue;
+			}
+			const part = liveParts.get(index);
+			if (!part) continue;
+			content.push(part.kind === "text" ? { type: "text", text: part.text } : { type: "thinking", thinking: part.text });
+		}
+		return content;
+	};
+	/** Native-like entry of one running tool execution. */
+	const toolEntry = (tool: LiveToolState): ViewerEntry => {
+		const text = tool.done ? tool.result : tool.partial;
+		const message: Record<string, unknown> = {
+			role: "toolResult",
+			toolCallId: tool.toolCallId,
+			toolName: tool.toolName,
+			content: text ? [{ type: "text", text }] : [],
+			isError: tool.isError,
+			timestamp: Date.now(),
+		};
+		// `pending` marks a tool result that is still running.
+		if (!tool.done) message.pending = true;
+		return { type: "message", message, pending: !tool.done } as ViewerEntry;
+	};
+	/** The live part of the run, rebuilt only when something changed. */
+	const liveState = (): LiveRunState => {
+		if (!liveCache || liveDirty) {
+			if (liveAssistant && !liveAssistantFinal) liveAssistant.content = composeLiveContent();
+			const entries: ViewerEntry[] = [];
+			if (liveAssistant) entries.push({ type: "message", message: liveAssistant });
+			for (const tool of liveTools.values()) entries.push(toolEntry(tool));
+			liveRevision += 1;
+			liveCache = { entries, revision: liveRevision };
+			liveDirty = false;
+		}
+		return liveCache!;
+	};
+	/** Start tracking a new assistant message. */
+	const startLiveAssistant = (message: any) => {
+		liveAssistant = {
+			role: "assistant",
+			content: [],
+			api: typeof message?.api === "string" ? message.api : "",
+			provider: typeof message?.provider === "string" ? message.provider : "",
+			model: typeof message?.model === "string" ? message.model : "",
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+			stopReason: "pending",
+			timestamp: typeof message?.timestamp === "number" ? message.timestamp : Date.now(),
+		};
+		liveAssistantFinal = false;
+		liveParts.clear();
+		liveToolCalls.clear();
+		invalidateLive();
+	};
+	/** Take over the exact message the child reported. */
+	const finishLiveAssistant = (message: any) => {
+		if (!message || typeof message !== "object") return;
+		liveAssistant = message;
+		liveAssistantFinal = true;
+		liveParts.clear();
+		liveToolCalls.clear();
+		invalidateLive();
+	};
 	const ipc = proc as ChildProcess & { send?: (message: unknown, callback?: (error: Error | null) => void) => boolean };
 
 	const appendTail = (value: string) => {
@@ -341,9 +474,75 @@ export function startRun(options: RunOptions, hooks: RunHooks): RunHandle {
 			finalizeError(`child extension error: ${record.error ?? "unknown extension error"}`);
 			return;
 		}
-		if (record.type === "message_start" && record.message?.role === "assistant") assistantMessageOpen = true;
+		if (record.type === "message_start" && record.message?.role === "assistant") {
+			assistantMessageOpen = true;
+			startLiveAssistant(record.message);
+		}
+		if (record.type === "message_update") {
+			if (!liveAssistant) startLiveAssistant(record.message);
+			const event = record.assistantMessageEvent;
+			if (event && typeof event === "object") {
+				const index = typeof event.contentIndex === "number" ? event.contentIndex : -1;
+				if (event.type === "text_start") liveParts.set(index, { kind: "text", text: "" });
+				else if (event.type === "text_delta") {
+					const part = liveParts.get(index);
+					if (part) part.text += String(event.delta ?? "");
+				} else if (event.type === "thinking_start") liveParts.set(index, { kind: "thinking", text: "" });
+				else if (event.type === "thinking_delta") {
+					const part = liveParts.get(index);
+					if (part) part.text += String(event.delta ?? "");
+				} else if (event.type === "toolcall_end" && event.toolCall) liveToolCalls.set(index, event.toolCall);
+				else if (event.type === "done" && event.message) finishLiveAssistant(event.message);
+				else if (event.type === "error" && event.error) finishLiveAssistant(event.error);
+			}
+			if (record.usage && liveAssistant) liveAssistant.usage = record.usage;
+			invalidateLive();
+		}
+		if (record.type === "tool_execution_start") {
+			const toolCallId = typeof record.toolCallId === "string" ? record.toolCallId : "";
+			if (toolCallId) {
+				liveTools.set(toolCallId, {
+					toolCallId,
+					toolName: typeof record.toolName === "string" ? record.toolName : "tool",
+					args: record.args,
+					partial: "",
+					done: false,
+					isError: false,
+					result: "",
+				});
+				// Bound the live state: finished executions are dropped
+				// first, so a long run cannot grow the memory endlessly.
+				while (liveTools.size > MAX_LIVE_TOOLS) {
+					const oldest = liveTools.keys().next();
+					if (oldest.done) break;
+					const entry = liveTools.get(oldest.value);
+					if (!entry || !entry.done) break;
+					liveTools.delete(oldest.value);
+				}
+				invalidateLive();
+			}
+		}
+		if (record.type === "tool_execution_update") {
+			const toolCallId = typeof record.toolCallId === "string" ? record.toolCallId : "";
+			const tool = liveTools.get(toolCallId);
+			if (tool) {
+				tool.partial = resultText(record.partialResult);
+				invalidateLive();
+			}
+		}
+		if (record.type === "tool_execution_end") {
+			const toolCallId = typeof record.toolCallId === "string" ? record.toolCallId : "";
+			const tool = liveTools.get(toolCallId);
+			if (tool) {
+				tool.done = true;
+				tool.isError = record.isError === true;
+				tool.result = resultText(record.result);
+				invalidateLive();
+			}
+		}
 		if (record.type === "message_end" && record.message?.role === "assistant") {
 			assistantMessageOpen = false;
+			finishLiveAssistant(record.message);
 			const stopReason = typeof record.message.stopReason === "string" ? record.message.stopReason : "";
 			const errorMessage = typeof record.message.errorMessage === "string" ? record.message.errorMessage : "";
 			if (ignoreAssistantMessage) {
@@ -474,12 +673,13 @@ export function startRun(options: RunOptions, hooks: RunHooks): RunHandle {
 			killProcessGroup(proc);
 		},
 		tail() { return tailText; },
+		liveState,
 	};
 	return handle;
 }
 
 function inertHandle(): RunHandle {
-	return { send: () => false, resume: () => undefined, stop: () => undefined, tail: () => "" };
+	return { send: () => false, resume: () => undefined, stop: () => undefined, tail: () => "", liveState: () => ({ entries: [], revision: 0 }) };
 }
 function resolveDefaultTimeout(): number {
 	const raw = process.env.BASH_GUARD_DEFAULT_TIMEOUT_S;
