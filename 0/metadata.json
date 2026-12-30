@@ -1,0 +1,70 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "cdd0d9d5d630",
+  "session_id": "01a2b05d-44f7-7333-b023-8111c6d917fc",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-28T06:29:39.667810351Z",
+  "branch": "main",
+  "checkpoints_count": 25,
+  "save_step_count": 7,
+  "files_touched": [
+    ".gitignore",
+    "docs/architecture/decisions/0005-subagent-lifecycle.md",
+    "docs/architecture/decisions/README.md",
+    "docs/architecture/overview.md",
+    "docs/current-state.md",
+    "docs/prds/README.md",
+    "docs/prds/subagent-lifecycle.md",
+    "docs/tasks/subagent-lifecycle/01-main-tool-surface.md",
+    "docs/tasks/subagent-lifecycle/02-lifecycle-and-persistence.md",
+    "docs/tasks/subagent-lifecycle/03-async-and-wakeup.md",
+    "docs/tasks/subagent-lifecycle/04-peer-protocol.md",
+    "docs/tasks/subagent-lifecycle/05-agent-prompts-and-workflow.md",
+    "docs/tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md",
+    "package-lock.json",
+    "package.json",
+    "pnpm-lock.yaml",
+    "test/subagent/_rpc/fake-pi.mjs",
+    "test/subagent/_rpc/pi-fixture.mjs",
+    "test/subagent/_shim/driver.ts",
+    "test/subagent/bash-guard.test.ts",
+    "test/subagent/lifecycle.test.ts",
+    "test/subagent/renderResult.test.ts",
+    "test/subagent/rpc.e2e.test.ts",
+    "test/subagent/settlement.test.ts",
+    "test/subagent/store.test.ts",
+    "test/subagent/suspensions.test.ts",
+    "test/subagent/transcript.test.ts",
+    "tsconfig.test-runtime.json"
+  ],
+  "agent": "Pi",
+  "model": "mainmodel",
+  "turn_id": "7bd9fb3dc235",
+  "checkpoint_transcript_start": 59,
+  "transcript_lines_at_start": 59,
+  "compact_transcript_start": 17,
+  "token_usage": {
+    "input_tokens": 277667,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 5142133,
+    "output_tokens": 31553,
+    "api_call_count": 53
+  },
+  "redaction": {
+    "replacements": 26,
+    "layers": {
+      "betterleaks": 2,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 13,
+      "credentialed_uri": 0,
+      "entropy": 11,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 26
+  }
+}

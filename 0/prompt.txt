@@ -1,0 +1,109 @@
+好，接下来我们准备做的一个内容是对subagent工具的一个大更新，涉及到几个部分：
+1. 现在的subagent工具是同步的，主agent必须等待subagent完成。我希望将subagent改为异步的。
+2. subagent现在是次抛的，没办法长期维持，我希望引入生命周期管理，允许保留或删除subagent。然后主agent可以进一步补充内容给subagent
+3. 和第二点有一点关系，就是subagent需要持久化其对话记录。
+
+大概是这样。我希望将subagent从一个工具的概念，晋升为一个可独立存在的个体的概念。
+
+---
+
+我们先来讨论设计。确认下来之后才开始记录。
+
+---
+
+我倾向于A，按照会话组织。subagent只在当前会话中可见。然后关闭本会话再打开可以找到之前的subagent，但是不支持关闭会话后subagent在后台继续运行。
+
+suspended的逻辑和现在一样，不过我感觉不需要增加休眠这个状态。idle即为休眠，也就是agent执行完任务后就退出进程，除非有新的prompt，不然就不会占用任何计算资源。只会保留上下文并占用存储资源。
+
+能理解这个逻辑吗？
+
+---
+
+需要subagent提问的功能。其实就是当subagent以文字而非工具调用结束任务后，通过sendMessage这个方法将最后的文字返回给主agent就行了，这个不需要特殊设计吧？
+
+---
+
+是的，首先single、parallel和chain这三种模式就都不需要了。一次工具调用只创建一个subagent。不过关于chain这块我还要考虑一下。因为可能会出现需要subagnet1将信息传递给2的情况。这种subagent间的通讯模式我还没想好怎么处理。
+
+---
+
+可能是像团队一样自主交流。如果做这个，我理解需要两个额外工具：1是发现当前会话下的其他subagnet，2是向其他subagent发送信息，对吧？然后关于权限我觉得可以简单处理，subagent之间允许触发离开idle状态，这块不做限制。
+
+---
+
+我感觉主agent不要作为一个agent出现在agent list中，它也不通过agent间交流的工具进行沟通。主agent还是维持我们之前的模式，可以发信息给subagent（按照标准的steer或者folloup的模式），然后subagent结束任务后的内容自动返回给主agent。从subagnet的角度来看，主agent就是一个真实的用户。多agent通信只存在于subagents之间。我更倾向这个模式。
+
+---
+
+这个测试一下，你看看你能不能仅以一个工具调用作为结束，而不输出任何文字？比如你现在用bash sleep10，然后不输出任何文字。
+
+---
+
+看起来可以？
+
+---
+
+ok。那还有什么问题吗？
+
+---
+
+1. 仅保留被动唤醒即可。
+2. 是的，本轮不做任何处理，我们需要实际观察是否会出现这个情况。
+3. ok
+4. 不需要增加标记，就终止进程就行了。
+5. 可以，不过实际会话存储位置可以放在项目的.pisquad下面，我们配置好gitignore即可。然后新会话是空的subagent集合。
+6. 物理删除。
+
+还有什么问题吗？没有的话我想讨论一下工具设计。
+
+---
+
+我倾向拆分开来。不过不要拆开成太细碎，几个使用逻辑或者功能接近的工具可以统一一下。
+
+---
+
+1. 创建subagent的时候，cwd固定和主agent一致，不允许修改。然后支持主agent自己配置id。
+3. Cost不需要包括，tokens也不需要，记录turns和上下文占用即可（20%/1M这样）。然后inspect暂时先不需要了，感觉没有比较重要的内容，可以用transcript来替代。
+5. agent list不需要包含 Status。
+6. 另外agent send的时候需要自动包含来信subagent的id，这样收信方就不需要再发现一轮subagent了，可以直接回复。
+
+保留4+2即可，然后id如果主agent自己没有配置就单调递增。支持配置成[a-zA-Z0-9]和dash的格式的id如何？
+
+---
+
+1. OK
+2. 可以。
+
+另外，之前的subagent有权限系统，涉及到tools和skills两部分。新版agent我准备移除tools的权限系统，但是skills的权限系统还需要保留。
+
+---
+
+可以动态分配
+
+---
+
+this is not needed, the model params is either using default value from template, or defined when creating subagents. it should not be modified dynamically
+
+---
+
+good, now we move to the docs work. after finish that and commit
+
+---
+
+good, now we move to the actual work. do the docs work and code work. After everything is donw, notify me, and i will reload this session so that you can test new tools. we firstly working outside the assets folder, once we have verified and tested everything, we then copy these codes to the assets folder. Understand? if yes, you can move on now.
+
+---
+
+你继续
+
+---
+
+工具列表有不一样吗
+
+---
+
+可以，我们做一个真实的小实验，让一个agent去统计markdown数量，另一个去问然后汇报给你。
+
+---
+
+先commit一下目前已有的代码吧
