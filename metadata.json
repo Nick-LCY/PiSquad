@@ -1,0 +1,41 @@
+{
+  "branch": "main",
+  "checkpoint_id": "37703f6aab68",
+  "checkpoints_count": 3,
+  "cli_version": "0.9.0",
+  "files_touched": [
+    "README.md",
+    "README.zh.md",
+    "assets/docs/architecture/decisions/0001-pisquad-cli.md",
+    "assets/docs/architecture/overview.md",
+    "docs/architecture/decisions/0001-pisquad-cli.md",
+    "docs/architecture/overview.md",
+    "docs/current-state.md",
+    "docs/prds/pisquad-cli.md",
+    "docs/tasks/pisquad-cli/01-package-scaffold.md",
+    "docs/tasks/pisquad-cli/02-bash-bootstrap.md",
+    "docs/tasks/pisquad-cli/08-readme-basics.md",
+    "docs/tasks/pisquad-cli/12-cli-self-update.md",
+    "docs/tasks/pisquad-cli/13-docs-sync.md",
+    "package.json",
+    "pisquad",
+    "src/upgrade/self.ts"
+  ],
+  "sessions": [
+    {
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "metadata": "/0/metadata.json",
+      "prompt": "/0/prompt.txt",
+      "transcript": "/0/full.jsonl"
+    }
+  ],
+  "strategy": "manual-commit",
+  "token_usage": {
+    "api_call_count": 6,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 899520,
+    "input_tokens": 185974,
+    "output_tokens": 12768
+  }
+}
