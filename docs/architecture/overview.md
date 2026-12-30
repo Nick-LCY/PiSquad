@@ -68,7 +68,7 @@ pi-squad 是一套基于 pi coding agent 的可复用多 Agent、文档驱动开
 
 | 扩展 | 作用 |
 |---|---|
-| subagent | 0.4.0 发布准备内容：主侧 4 个工具 `subagent_create` / `subagent_prompt` / `subagent_query` / `subagent_manage` 管创建、投递、查询、管理，子侧 2 个工具 `agent_list` / `agent_send` 管同伴发现与通信。任务异步执行，结果经 `pi.sendMessage` 被动唤醒主会话。idle 零进程，running 一个 Pi RPC 子进程，suspended 沿用 600s 冻结判定。子会话数据落在 `.pi/.pisquad/subagents/`，带 `/subagents` 面板与全屏只读详情。新版实现已同步进 `assets/` 并与 CLI 同号 0.4.0，发布尚未确认；已发布版本仍是 `@nicklin/pisquad@0.3.2`，见 ADR [[architecture/decisions/0005-subagent-lifecycle.md]] 与 [[release-notes-0.4.0-draft.md]] |
+| subagent | 0.4.0 已发布内容：主侧 4 个工具 `subagent_create` / `subagent_prompt` / `subagent_query` / `subagent_manage` 管创建、投递、查询、管理，子侧 2 个工具 `agent_list` / `agent_send` 管同伴发现与通信。任务异步执行，结果经 `pi.sendMessage` 被动唤醒主会话。idle 零进程，running 一个 Pi RPC 子进程，suspended 沿用 600s 冻结判定。子会话数据落在 `.pi/.pisquad/subagents/`，带 `/subagents` 面板与全屏只读详情。随 `@nicklin/pisquad@0.4.0` 发布，见 ADR [[architecture/decisions/0005-subagent-lifecycle.md]] 与 [[release-history.md]] 的 0.4.0 条目 |
 | bash-guard | 订阅 tool_call，给 `bash` 调用兜底 300s 默认超时（env `BASH_GUARD_DEFAULT_TIMEOUT_S` 可覆写；显式传值原样尊重不封顶）；对主 agent 与子 agent 的 `bash` 同等生效 |
 | codegraph | 包装 codegraph CLI，注册 8 个代码图查询工具（explore / node / query / status / files / callers / callees / impact） |
 | entire | 把 pi 会话事件桥接到外部 Entire CLI（由 Entire 负责 checkpoint / rewind），并给 `bash` 注入 `GIT_TERMINAL_PROMPT=0` 防止交互卡死 |
@@ -83,7 +83,7 @@ pi-squad 是一套基于 pi coding agent 的可复用多 Agent、文档驱动开
 - **pisquad 已从 bash 安装器升级为 npm CLI**：见 [[architecture/decisions/0001-pisquad-cli.md]]；分发、版本管理与升级路径全部迁移到 npm 包形式，不再提供 `curl | bash` 入口
 - **upgrade 引入交互式决策层**：见 [[architecture/decisions/0003-interactive-upgrade.md]]；按目录白名单拆交互区（`docs/**` + `.pi/agents/**` + `.pi/skills/**`）与管理区（`.pi/extensions/**`），交互区走决策层逐文件询问 adopt/keep/edit，merge 走 `$EDITOR` 方案 A（不做三方 merge base）；非交互 / 无 tty 退化为 all-adopt+备份
 - **subagent 挂起裁决协议 + bash 默认超时**：见 [[architecture/decisions/0004-subagent-suspension-arbitration.md]]；两层独立结构——`bash-guard` 给所有 `bash` 调用兜底 300s 默认超时（默认路径下先于 idle 挂起触发），`subagent` 用 SIGSTOP 冻结空闲进程组并把裁决权（inspect/resume/kill 互斥）交回主 agent；故意只返回事实快照（无 hint、无 isError），Windows 降级为直接杀整树
-- **子 agent 会话自持 + 4 + 2 工具接口**：见 [[architecture/decisions/0005-subagent-lifecycle.md]]；子 agent 的历史与元数据归创建它的父会话，重载后恢复不代表进程脱离会话常驻。主侧 4 个工具异步委派，子侧 2 个工具做同伴通信，唤醒只走 `pi.sendMessage`。实现已同步进 `assets/` 并与 CLI 同号 0.4.0，发布尚未确认；`@nicklin/pisquad@0.3.2` 仍是最新已发布版本，迁移与风险见 [[release-notes-0.4.0-draft.md]]。
+- **子 agent 会话自持 + 4 + 2 工具接口**：见 [[architecture/decisions/0005-subagent-lifecycle.md]]；子 agent 的历史与元数据归创建它的父会话，重载后恢复不代表进程脱离会话常驻。主侧 4 个工具异步委派，子侧 2 个工具做同伴通信，唤醒只走 `pi.sendMessage`。随 `@nicklin/pisquad@0.4.0` 发布，升级迁移与风险见 [[release-history.md]] 的 0.4.0 条目。
 
 ---
 

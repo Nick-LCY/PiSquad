@@ -14,7 +14,7 @@ status: done
 
 - [x] `package.json` 含：
   - `name: "@nicklin/pisquad"`（交付时为 unscoped `pisquad`，因 npm 包名相似性规则被拒后改 scoped；`bin` 命令名仍是 `pisquad`）
-  - `version`：由占位 `0.1.0` 随发布 bump，现行 `0.3.2`
+  - `version`：由占位 `0.1.0` 随发布 bump，现行 `0.4.0`
   - `bin: { "pisquad": "dist/bin.js" }`
   - `files: ["dist", "assets", "README*.md", "LICENSE"]`（原列的 `"pisquad"` 是 bash bootstrap 入口，0.2.1 随脚本移除）
   - `engines: { "node": ">=18" }`

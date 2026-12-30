@@ -1,6 +1,42 @@
 # 发布历史
 
-> 按版本归档的能力演进、关键参数与验证记录。当前进度、活跃需求与 TODO 见 [[current-state.md]]。本文件只记录**已发布**版本；发布准备中的 0.4.0 说明见 [[release-notes-0.4.0-draft.md]]。
+> 按版本归档的能力演进、关键参数与验证记录。当前进度、活跃需求与 TODO 见 [[current-state.md]]。本文件只记录**已发布**版本。
+
+## 0.4.0 异步子 agent、管理面板与安装时选择模型
+
+发布 `@nicklin/pisquad@0.4.0`，CLI 与 assets 同号。commit `002aa99`，标签 `v0.4.0`；发布于 UTC 2026-12-30T02:12:38.408Z，`latest` 指向 0.4.0，官方 SHA1 `7fbfc4d94eac182ee5158170bc0e841bee1e5c4f` 与发布前候选包一致。
+
+**原因** 旧的单 `subagent` 工具（single / parallel / chain）把委派做成同步等待式调用，父 agent 占住自己的轮次；子进程随父会话一起消失，先前的工作成果无法在原会话继续；子 agent 之间没有互相发现的通道。0.3.2 提供的 usage 与费用汇总也不再满足面板化查看的需求。
+
+**改动**
+
+- 工具接口拆分。主侧 4 个工具 `subagent_create` / `subagent_prompt` / `subagent_query` / `subagent_manage` 管创建、投递、查询、管理，子侧 2 个工具 `agent_list` / `agent_send` 管同伴发现与通信。
+- 委派异步化。调用立即返回，不占主会话轮次；子 agent 的结果经消息回传主会话并被动唤醒。子 agent 归属创建它的父会话，历史与元数据落在 `.pi/.pisquad/subagents/`，idle 时零进程，原父会话重载后可恢复。
+- 新增 `/subagents` 面板（Pi 内斜杠命令，不是 shell 命令）：列出当前会话的子 agent（状态、Turns、Tokens、Context），可进入全屏只读详情。
+- 安装器新增模型选择。`pisquad install` 追加一次模型输入并新增 `--model`，写入全部内置 agent 模板，默认 `group/SubagentModel`；`pisquad upgrade` 不问模型，逐个保留各 agent 的本地模型。
+- 角色权限改为提示词约束。五个角色模板的提示词改写为英文，不再解析 `tools` / `tools_deny`，只读角色不再有工具级硬阻断，职责边界写在提示词正文。
+- 不变：bash 默认 300s 超时、idle 600s 冻结判定、upgrade 的交互区 / 管理区拆分与备份语义。
+
+**升级与迁移**
+
+1. `npm i -g @nicklin/pisquad@0.4.0`，再 `pisquad upgrade`。
+2. `.pi/extensions/**` 自动覆盖（覆盖前备份到 `.pi/.pisquad/backups/`）；`.pi/agents/**`、`.pi/skills/**` 与 docs 走交互决策——新版 workflow 与角色模板请选 Adopt 或合并后保存，保留旧模板会留下已下线的旧工具名。
+3. 各 agent 的 `model` 逐个保留：比较、diff、Adopt 都不改写；新版本新增的 agent 取默认值。
+4. 改写调用面：`subagent` 单工具 → 4 个主侧工具；原先的 inspect / resume / kill 改用 `subagent_query` 与 `subagent_manage`（`resume` / `kill` / `delete` / `update`）；chain 的串行投递改为用 `subagent_prompt` 逐个转发。
+5. 子 agent 之间的消息用 `agent_send`；`endTurn: true` 表示仅交接给同伴，只有同批发送成功且没有待处理消息时才静默结束本轮。
+
+**风险与注意事项**
+
+- **usage 与费用汇总取消**：0.3.2 的工具结果 usage 摘要与成本汇总不再出现；面板有 Tokens，没有费用。
+- **权限从硬变软**：需要硬性隔离时，请另行设置宿主权限或使用独立环境。
+- **重载语义**：`/reload` 会终止 running 与 suspended 实例（回到 idle），历史保留，内存里排队未投递的消息丢弃——重要任务先跑完再重载。
+- **模型不校验**：`--model` 不检查格式与可用性，可用性取决于使用者的 Pi provider 配置。
+- **历史本地目录**：项目根下的 `.pisquad/` 不被读取、写入或删除，原样保留，需要清理由使用者自行处理。
+- **信任范围**：独立 Pi 1.5.0 项目首次加载需确认可信，选仅该项目生效的持久信任，不要选全局 always；session only 的子进程可能不加载 peer 工具。
+
+**验证** 发布前候选包验收 92/92 通过（从 HEAD 的 0.3.2 干净项目升级到最终候选包，含模型与自建角色的默认保留、`--prune` 删除时备份且保留历史、二次执行无 diff）。自动化验证：`pnpm install --frozen-lockfile` 与 tsup 构建通过，三套 tsconfig（`tsconfig.json` / `tsconfig.test.json` / `tsconfig.test-runtime.json`）零类型错误，最终隔离串行测试 377/377 通过、66 个套件、0 跳过，覆盖再次挂起测试与 Entire 合成钩子；较早的一次并发运行出现过一例 endTurn 回唤超时，定向与串行复跑均通过。真实宿主验收与逐项记录见 [[tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md]]。正式包核验：02:17:11 UTC 用 `curl -q --noproxy '*'` 直连 registry.npmjs.org，取 metadata 给出的正式 tarball URL，HTTP 200、202059 字节，与发布前验收件 `cmp` 逐字节相同。发布后全新安装验证通过：空临时 HOME、独立 store 与全新项目下，用 pnpm 显式指定 registry.npmjs.org 下载 `@nicklin/pisquad@0.4.0`（非本地 tgz），`pisquad version` 返回 `pisquad 0.4.0 (assets 0.4.0)`，`install --yes` 正常完成并落盘 core 通道：5 个角色模板、默认模型 `group/SubagentModel`、12 个扩展文件（含 `peer.ts` / `panel.ts`）与 workflow 齐备；发布后仅验证了 core 安装。
+
+**相关** 需求 [[prds/subagent-lifecycle.md]]、[[prds/pisquad-cli.md]]；决策 [[architecture/decisions/0005-subagent-lifecycle.md]]；架构 [[architecture/overview.md]]。
 
 ## 0.3.2 子 agent 用量透出与执行记录回看
 

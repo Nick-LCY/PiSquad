@@ -7,8 +7,7 @@
 | 领域 | 何时来查 | 入口 |
 |------|---------|------|
 | 当前状态 | 开始任何工作前，先了解进度 / TODO | [[current-state.md]] |
-| 发布历史 | 回溯某个版本的能力演进与验证记录 | [[release-history.md]] |
-| 发布说明草稿 | 升级前看未发布版本的变更、迁移与风险 | [[release-notes-0.4.0-draft.md]] |
+| 发布历史 | 回溯某个版本的能力演进、验证记录与升级迁移要点 | [[release-history.md]] |
 | 架构 | 理解系统设计、查看架构决策 (ADR) | [[architecture/README.md]] |
 | 约定 | 编码、提交、命名等规范 | [[conventions/README.md]] |
 | 词汇表 | 统一文档库术语含义 | [[glossary.md]] |

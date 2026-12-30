@@ -4,7 +4,7 @@
 
 现有 `subagent` 扩展对外只有一个 `subagent` 工具，用 single / parallel / chain 三种形态驱动子 pi 进程。委派是同步等待式调用，主 agent 在结果返回前占住自己的轮次。子进程随父会话一起消失，父会话结束即失去全部工作成果。子 agent 之间没有互相发现与通信的通道。被中断的子 agent 只留一行摘要。
 
-本地实现已采用会话自持的子 agent 模型，并把工具接口拆成主侧 4 个工具与子侧 2 个工具。这里的“会话自持”指子 agent 历史与元数据独立持久化、可在原父会话重载后恢复；它不让进程脱离会话生命周期继续运行。旧 `subagent` 工具与 single / parallel / chain 形态退出。该实现已同步进 `assets/` 并与 CLI 同号 0.4.0，发布尚未确认；已发布版本仍是 `@nicklin/pisquad@0.3.2`，迁移与风险见 [[release-notes-0.4.0-draft.md]]。
+本地实现已采用会话自持的子 agent 模型，并把工具接口拆成主侧 4 个工具与子侧 2 个工具。这里的“会话自持”指子 agent 历史与元数据独立持久化、可在原父会话重载后恢复；它不让进程脱离会话生命周期继续运行。旧 `subagent` 工具与 single / parallel / chain 形态退出。该实现已随 `@nicklin/pisquad@0.4.0` 发布（commit `002aa99`，标签 `v0.4.0`）；升级迁移与风险见 [[release-history.md]] 的 0.4.0 条目。
 
 ## 目标
 
@@ -150,7 +150,7 @@ bash 调用沿用 300s 默认超时。
 
 `/subagents` 面板与全屏只读详情的本地实现已完成。变更前全量套件 `pnpm test` 通过 352 项，扩展严格类型检查通过，宽测试配置 `tsconfig.test-runtime.json` 仍有此前已知、未触碰部分的报错。真实 Pi 1.5.0 加合成会话 PTY 检查 42 项通过，覆盖无额外模型请求、`Esc` 还原焦点、`Tab` 在同一筛选列表内切换、`Ctrl+T` 显示的 Thinking 切换、`Ctrl+O` 展开工具输出、`Enter` 进入详情与自动跟随。大于 16MB 的 JSONL 测试覆盖累计所有实际 assistant 消息的 input + output + cacheRead + cacheWrite，不重复计入工具与摘要，并覆盖完整活动分支与增量追加、重载。
 
-宿主手动验证已完成：用户在真实宿主 Pi 中确认了面板，并重载原父会话确认 idle 子 agent 恢复。`assets/` 的 agent 模板、skill 与 4 + 2 工具扩展已同步，CLI 与 assets 同号 0.4.0。发布尚未确认，`@nicklin/pisquad@0.3.2` 仍代表最新已发布版本；迁移与风险见 [[release-notes-0.4.0-draft.md]]。
+宿主手动验证已完成：用户在真实宿主 Pi 中确认了面板，并重载原父会话确认 idle 子 agent 恢复。`assets/` 的 agent 模板、skill 与 4 + 2 工具扩展已同步，CLI 与 assets 同号 0.4.0，并已随 `@nicklin/pisquad@0.4.0` 发布（commit `002aa99`，标签 `v0.4.0`）；升级迁移与风险见 [[release-history.md]] 的 0.4.0 条目。
 
 - [x] 子 agent 在 idle 状态零进程；自动化验证生命周期与持久化路径
 - [x] running 状态只存在一个 Pi RPC 子进程
