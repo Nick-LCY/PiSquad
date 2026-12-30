@@ -39,9 +39,21 @@ interface CapturedEditorConfig {
   validate?: (text: string) => boolean | string | Promise<string | boolean>;
 }
 
+/** A prompt stub matching the shape `@inquirer/prompts`' `editor` expects:
+ *  it receives the editor config and resolves to a cancellable promise. */
+type EditorPromptStub = (
+  config: CapturedEditorConfig,
+) => Promise<string> & { cancel: () => void };
+
 interface EditorStub {
-  fn: (config: CapturedEditorConfig) => Promise<string>;
+  fn: EditorPromptStub;
   calls: CapturedEditorConfig[];
+}
+
+/** Attach the `cancel` handle that Inquirer's prompt contract requires to
+ *  the resolved promise. */
+function cancellable(promise: Promise<string>): Promise<string> & { cancel: () => void } {
+  return Object.assign(promise, { cancel: () => {} });
 }
 
 /** Build a stub `editorPrompt` that records every call and returns a
@@ -50,9 +62,10 @@ function makeEditorStub(answer: string | (() => string)): EditorStub {
   const calls: CapturedEditorConfig[] = [];
   return {
     calls,
-    fn: async (config) => {
+    fn: (config) => {
       calls.push(config);
-      return typeof answer === "function" ? answer() : answer;
+      const answerText = typeof answer === "function" ? answer() : answer;
+      return cancellable(Promise.resolve(answerText));
     },
   };
 }
@@ -62,9 +75,9 @@ function makeThrowingEditorStub(error: Error): EditorStub {
   const calls: CapturedEditorConfig[] = [];
   return {
     calls,
-    fn: async (config) => {
+    fn: (config) => {
       calls.push(config);
-      throw error;
+      return cancellable(Promise.reject(error));
     },
   };
 }

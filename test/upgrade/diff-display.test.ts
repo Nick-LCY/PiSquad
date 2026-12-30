@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -88,7 +88,7 @@ describe("defaultRenderUnifiedDiffForEntry", () => {
       target,
       assetsRoot,
       which: () => "/usr/bin/diff",
-      execCapture: async (_cmd, args) => {
+      execCapture: async (_cmd: string, args: string[] = []) => {
         calls.push(args);
         return { stdout: fakeStdout, stderr: "", exitCode: 1 };
       },
@@ -197,5 +197,115 @@ describe("defaultRenderUnifiedDiffForEntry", () => {
     } finally {
       console.log = originalLog;
     }
+  });
+});
+
+/**
+ * The "effective content" hook: when the caller supplies content that
+ * differs from the shipped asset file (an agent template with the user's
+ * locally configured model preserved), the preview must diff against THAT
+ * content — and the temp file used for it must be cleaned up and never show
+ * up in the diff header.
+ */
+describe("defaultRenderUnifiedDiffForEntry with an effective-content override", () => {
+  function writeUnder(root: string, relPath: string, content: string): void {
+    const abs = join(root, relPath);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content, "utf-8");
+  }
+
+  it("diffs against the effective content and hides + cleans up the temp file", async () => {
+    const target = mkdtempSync(join(tmpdir(), "pisquad-diffoverride-tgt-"));
+    const assetsRoot = mkdtempSync(join(tmpdir(), "pisquad-diffoverride-ast-"));
+    const relPath = ".pi/agents/worker.md";
+    writeUnder(target, relPath, "old body\n");
+    writeUnder(assetsRoot, relPath, "new body\n");
+
+    const effective = "new body with the user's model\n";
+    const calls: string[][] = [];
+    // Captured while `diff` would be running: the temp file must exist and
+    // carry the effective content.
+    let tempPath = "";
+    let tempContent = "";
+    const result = await defaultRenderUnifiedDiffForEntry(relPath, "modified", {
+      target,
+      assetsRoot,
+      which: () => "/usr/bin/diff",
+      execCapture: async (_cmd, args) => {
+        // The production call is `diff -u <from> <to>` → args[0] is the
+        // flag, args[1] the current file, args[2] the incoming side.
+        const diffArgs = args ?? [];
+        calls.push(diffArgs);
+        const fromPath = diffArgs[1] ?? "";
+        const toPath = diffArgs[2] ?? "";
+        tempPath = toPath;
+        tempContent = existsSync(toPath) ? readFileSync(toPath, "utf-8") : "";
+        // Mimic `diff -u`: the header mentions both paths.
+        return {
+          stdout: `--- ${fromPath}\n+++ ${toPath}\n-old body\n+new body with the user's model`,
+          stderr: "",
+          exitCode: 1,
+        };
+      },
+      newContent: () => effective,
+    });
+
+    // The call really is `diff -u <current file> <incoming side>`.
+    assert.deepEqual(calls[0]?.slice(0, 1), ["-u"], "diff must be called with -u");
+    assert.equal(
+      calls[0]?.[1],
+      join(target, relPath),
+      "the current file is the left side of the diff",
+    );
+
+    // The "new" side is the effective content, materialised in a temp file
+    // outside the install target.
+    assert.notEqual(
+      tempPath,
+      join(assetsRoot, relPath),
+      "the shipped asset file must not be diffed",
+    );
+    assert.equal(
+      tempPath.startsWith(target),
+      false,
+      "the temp file must not be created inside the install target",
+    );
+    assert.equal(
+      tempContent,
+      effective,
+      "the temp file must exist while diff runs and carry the effective content",
+    );
+
+    // The temp path never shows up in the rendered diff — the header shows
+    // the asset path instead.
+    assert.equal(result.includes(tempPath), false, "the temp path must not leak into the preview");
+    assert.equal(
+      result.includes(join(assetsRoot, relPath)),
+      true,
+      "the preview header must show the asset path",
+    );
+
+    // The temp directory is removed again.
+    assert.equal(existsSync(dirname(tempPath)), false, "the temp file must be cleaned up");
+  });
+
+  it("falls back to the effective content when the diff CLI is missing", async () => {
+    const target = mkdtempSync(join(tmpdir(), "pisquad-diffoverride-tgt2-"));
+    const assetsRoot = mkdtempSync(join(tmpdir(), "pisquad-diffoverride-ast2-"));
+    const relPath = ".pi/agents/worker.md";
+    writeUnder(target, relPath, "old body\n");
+    writeUnder(assetsRoot, relPath, "new body\n");
+
+    const effective = "new body with the user's model\n";
+    const result = await defaultRenderUnifiedDiffForEntry(relPath, "modified", {
+      target,
+      assetsRoot,
+      which: () => null,
+      execCapture: async () => {
+        throw new Error("execCapture must not be called when diff is missing");
+      },
+      newContent: () => effective,
+    });
+    assert.equal(result, effective, "the fallback shows the effective content");
   });
 });

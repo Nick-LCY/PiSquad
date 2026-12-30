@@ -98,9 +98,9 @@ suspended 沿用现有 600s 无事件判定，裁决动作是 resume 与 kill �
 
 ## 实现与验证状态
 
-本地实现任务 01–05 已完成，4 + 2 工具接口的本地实现已通过自动化验证。先前已使用实际安装的 Pi 1.5.0 与隔离 mock provider 完成主 / 子进程链路冒烟，覆盖异步执行、自动唤醒、同一会话重启与历史恢复、不同父会话隔离、`20%` / `1M` 上下文信息和同伴工具，也覆盖主侧 4 个与子侧 2 个工具、包含真实 `custom_message` 的持久化、单子进程运行约束及静默 / 唤醒 / 挂起行为。旧发布版本仍在 `assets/` 路径上保持测试覆盖。完整套件 `pnpm test` 通过 247 项测试，共 48 个套件。扩展严格类型检查与根生产类型检查均无错误。宽测试配置 `tsconfig.test-runtime.json` 单独确认仍有 17 个类型错误，其中 `.pi/extensions/entire/index.ts` 1 处、`assets/.pi/extensions/subagent/index.ts` 4 处、升级测试 12 处。
+本地实现任务 01–05 已完成，4 + 2 工具接口的本地实现已通过自动化验证。先前已使用实际安装的 Pi 1.5.0 与隔离 mock provider 完成主 / 子进程链路冒烟，覆盖异步执行、自动唤醒、同一会话重启与历史恢复、不同父会话隔离、`20%` / `1M` 上下文信息和同伴工具，也覆盖主侧 4 个与子侧 2 个工具、包含真实 `custom_message` 的持久化、单子进程运行约束及静默 / 唤醒 / 挂起行为。旧发布版本仍在 `assets/` 路径上保持测试覆盖。完整套件 `pnpm test` 通过 247 项测试，共 48 个套件。扩展严格类型检查与根生产类型检查均无错误。宽测试配置 `tsconfig.test-runtime.json` 单独确认仍有 17 个类型错误，其中 `.pi/extensions/entire/index.ts` 1 处、`assets/.pi/extensions/subagent/index.ts` 4 处、升级测试 12 处。`assets/` 已同步为 4 + 2 新实现后，此前「旧发布版本留在 `assets/` 保持测试覆盖」的前提不再成立；0.4.0 的发布验证门见 [[conventions/release-verification.md]]。
 
-下一步由用户在当前真实宿主 Pi 中重载扩展，并使用正常用户选择的 provider 重载原父会话进行实机手动验证。验证通过后再同步 `assets/` 的模板与扩展，并保留模板中的项目专属模型配置差异。当前实现未发布，最新发布仍为 `@nicklin/pisquad@0.3.2`。详见 PRD 的验收与验证状态及任务 [[tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md]]。
+宿主手动验证已完成：用户在真实宿主 Pi 中确认了面板，并重载原父会话确认 idle 子 agent 恢复。`assets/` 的模板与扩展已同步，agent 模板的默认模型统一为 `group/SubagentModel`，不再保留项目专属模型差异，安装时指定的模型写入全部内置 agent 模板，upgrade 时各 agent 保留本地模型（见 [[prds/pisquad-cli.md]]）。CLI 与 assets 同号 0.4.0，发布尚未确认，最新已发布版本仍为 `@nicklin/pisquad@0.3.2`；迁移与风险见 [[release-notes-0.4.0-draft.md]]。详见 PRD 的验收与验证状态及任务 [[tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md]]。
 
 ## 相关
 

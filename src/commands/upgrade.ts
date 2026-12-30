@@ -1,6 +1,6 @@
-import { copyFileSync, existsSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { promisify } from "node:util";
 import { resolveTarget, stateFile, resolveAsset } from "../lib/paths.js";
 import { logger } from "../lib/logger.js";
@@ -22,6 +22,7 @@ import { copyDir } from "../lib/copy.js";
 import { selfUpdate } from "../upgrade/self.js";
 import { resolveUpgradeActions, type ResolvedPlan } from "../upgrade/decision.js";
 import { buildDefaultDecisionDeps } from "../upgrade/decision-defaults.js";
+import { computePreservedContent } from "../upgrade/model-preserve.js";
 import { isInteractive } from "../lib/env.js";
 import { ensureDir, atomicWriteFile } from "../lib/fs-safe.js";
 import { ExitPromptError } from "@inquirer/core";
@@ -175,7 +176,19 @@ export async function upgradeCommand(options: UpgradeOptions): Promise<void> {
   }
 
   // 5. Compute the diff plan.
-  const plan = await diffTree(target, includes);
+  //
+  //    `preservedContent` holds the *effective* package content for the files
+  //    whose shipped bytes must not be applied verbatim — today that is the
+  //    agent templates (`.pi/agents/*.md`), whose `model:` frontmatter field
+  //    is kept from the user's local copy. The same map is threaded through
+  //    the diff (hashes), the decision layer (diff preview + `$EDITOR`
+  //    buffer) and the copy stage, so the user always sees, decides on and
+  //    receives the very same content.
+  const assetsRoot = resolveAsset("");
+  const preservedContent = computePreservedContent({ target, assetsRoot });
+  const resolveContent = (relPath: string): string | undefined =>
+    preservedContent.get(relPath);
+  const plan = await diffTree(target, includes, { resolveContent });
 
   if (versionDiff.versionChanged) {
     logger.info(`assets version: ${state.version} → ${assetsVersion}`);
@@ -214,7 +227,8 @@ export async function upgradeCommand(options: UpgradeOptions): Promise<void> {
           isInteractiveEnv: false,
           yes: true,
         },
-        options.decisionDeps ?? buildDefaultDecisionDeps(target, resolveAsset("")),
+        options.decisionDeps ??
+          buildDefaultDecisionDeps(target, assetsRoot, { newContent: resolveContent }),
       );
       const adoptCount = dryRunDecision.adopt.size;
       const keepCount = dryRunDecision.keep.size;
@@ -274,7 +288,8 @@ export async function upgradeCommand(options: UpgradeOptions): Promise<void> {
         isInteractiveEnv,
         yes: options.yes === true,
       },
-      options.decisionDeps ?? buildDefaultDecisionDeps(target, resolveAsset("")),
+      options.decisionDeps ??
+        buildDefaultDecisionDeps(target, assetsRoot, { newContent: resolveContent }),
     );
   } catch (error) {
     // Distinguish two failure modes: a user-initiated cancellation (Ctrl-C
@@ -336,7 +351,7 @@ export async function upgradeCommand(options: UpgradeOptions): Promise<void> {
     //    dest alone — so user-added files survive unless --prune handles them
     //    explicitly below.
     //
-    //    The filter combines three concerns:
+    //    The filter combines four concerns:
     //    - codegraph subtree skips node_modules and package-lock.json (would
     //      be restored by `npm install` anyway and copying is slow).
     //    - The decision layer's `keep` set is skipped so user-modified
@@ -344,20 +359,58 @@ export async function upgradeCommand(options: UpgradeOptions): Promise<void> {
     //    - Files handled by `editResults` are skipped here because step 10
     //      writes the user-merged content over the top of whatever the copy
     //      would have produced.
+    //    - Files with a preserved content (agent templates whose local
+    //      `model:` must survive) are skipped here because step 9b writes
+    //      the effective content — copying the shipped bytes would drop the
+    //      user's model choice.
     for (const inc of includes) {
       const source = resolveAsset(inc.pkgSubPath);
       const destination = join(target, inc.targetSubPath);
       const isCodegraph = inc.pkgSubPath === ".pi/extensions/codegraph";
       copyDir(source, destination, {
         filter: (_abs, rel) => {
-          const targetRel = inc.targetSubPath ? `${inc.targetSubPath}/${rel}` : rel;
+          // `copyDir` builds the relative path with the platform separator;
+          // the plan / decision / preserved-content keys are always POSIX
+          // style. Normalise before comparing, otherwise the sets would not
+          // match on Windows and a preserved model could be overwritten.
+          const relPosix = rel.split(sep).join("/");
+          const targetRel = inc.targetSubPath ? `${inc.targetSubPath}/${relPosix}` : relPosix;
           if (isCodegraph && (rel === "node_modules" || rel === "package-lock.json")) return false;
           if (decision.keep.has(targetRel)) return false;
           if (decision.editResults.some((e) => e.relPath === targetRel)) return false;
+          if (preservedContent.has(targetRel)) return false;
           return true;
         },
         onSkip: (rel, reason) => logger.warn(`Skipped ${rel} (${reason})`),
       });
+    }
+
+    // 9b. Write the files whose effective content differs from the shipped
+    //     bytes — today the agent templates with the user's local `model:`
+    //     preserved. The written content is the *new* template with the
+    //     user's model kept, so every other upstream change still lands.
+    //
+    //     Files the user chose to keep are skipped (their local copy stays
+    //     untouched) and files handled by `editResults` are skipped as well
+    //     (the user's merged content wins — step 10 writes it).
+    //
+    //     When the effective content is byte-identical to what is already on
+    //     disk (the common case: only the model differs), nothing is written
+    //     at all — no diff, no backup, no overwrite.
+    for (const [relPath, content] of preservedContent) {
+      if (decision.keep.has(relPath)) continue;
+      if (decision.editResults.some((e) => e.relPath === relPath)) continue;
+      const abs = join(target, relPath);
+      let current: string | null = null;
+      try {
+        current = readFileSync(abs, "utf-8");
+      } catch {
+        current = null;
+      }
+      if (current === content) continue;
+      ensureDir(dirname(abs));
+      atomicWriteFile(abs, content);
+      logger.info(`wrote ${relPath} (local model preserved)`);
     }
 
     // 10. Write back user-edited files. The recursive copy in step 9 staged

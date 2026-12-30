@@ -10,6 +10,11 @@ export type { PluginOptions } from "./types.js";
 export interface InstallChannelsOptions {
   dryRun?: boolean;
   logger?: Logger;
+  /**
+   * Model to bake into the agent templates shipped by the core channel.
+   * Ignored by the optional channels (they ship no agent templates).
+   */
+  model?: string;
 }
 
 /**
@@ -22,7 +27,7 @@ export interface InstallChannelsOptions {
 export async function installChannels(target: string, channels: Channels, options: InstallChannelsOptions = {}): Promise<void> {
   const logger = options.logger ?? defaultLogger;
 
-  await installCore(target, { dryRun: options.dryRun, logger });
+  await installCore(target, { dryRun: options.dryRun, logger, model: options.model });
 
   if (channels.codegraph) {
     await installCodegraph(target, { dryRun: options.dryRun, logger });

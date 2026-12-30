@@ -71,6 +71,7 @@ pi-squad 的可执行文件 `pisquad` 目前是仓库根一个 152 行的单文�
 2. 用户改过的文件 → 覆盖前先 tar.gz 备份到 `<target>/.pi/.pisquad/backups/<iso>-<label>.tar.gz`
 3. 目标里有、包内已经没有的（removed）→ 默认**保留**（保守），`--prune` 才删（删前同样备份）；包内有、目标里没有的（added）→ **管理区**（`.pi/extensions/**`）直接写入目标，无需备份；**交互区**（`docs/**`、`.pi/agents/**`、`.pi/skills/**`）的 added 不直接写入，走决策层逐文件询问 `Adopt`（写入）/ `Skip`（不写入）
 4. **docs/ 子树**纳入同一套 diff 流程（`assets/docs/` ↔ `<target>/docs/`），docs 是消费者高频修改区，保护最重要
+5. **agent 模型保留**：upgrade 不新增模型参数，也不询问模型。目标项目里每个 agent 当前的 `model` 各自保留——比较、展示差异、采用新模板与自动升级（all-adopt）都不改写它；新版本新增的 agent 采用包内默认值
 
 **管理区 / 交互区拆分（0.1.1 之后追加，见 ADR [[architecture/decisions/0003-interactive-upgrade.md]]）**：
 
@@ -86,13 +87,13 @@ pi-squad 的可执行文件 `pisquad` 目前是仓库根一个 152 行的单文�
 
 | 模式 | 触发条件 | 行为 |
 |---|---|---|
-| 交互 | 有 tty + 用户未指定 flag | `@inquirer/prompts` checkbox 选 codegraph / entire，core 锁死全装 |
-| 非交互 | `--yes` / `--with a,b` / `--without a,b` / `--all` / 环境变量 `PISQUAD_WITH` `PISQUAD_WITHOUT` / 无 tty | 跳过 prompt，按既定规则决策 |
+| 交互 | 有 tty + 用户未指定 flag | `@inquirer/prompts` checkbox 选 codegraph / entire，core 锁死全装；选完后追加一次模型输入（回车取包内默认值） |
+| 非交互 | `--yes` / `--with a,b` / `--without a,b` / `--all` / 环境变量 `PISQUAD_WITH` `PISQUAD_WITHOUT` / 无 tty | 跳过 prompt，按既定规则决策；模型取包内默认值，除非用 `--model` 显式指定 |
 | 无 tty 默认 | 自动检测 | **只装 core**，退出码 0，**不再 EOF 卡死** |
 | upgrade 交互（0.1.1 之后） | 有 tty，且**未传 `--no-interactive`**、未传 `--yes`（**含未传任何 flag**与**显式 `--interactive`**两种） | 弹出**策略选择菜单**（三档：`Adopt new version for every file` / `Keep my current files` / `Decide per file`）；选「Decide per file」后进入**逐文件菜单**（modified = Adopt / Keep / Edit；added = Adopt / Skip；removed 仅 `--prune` 时 Delete / Keep），并提供「Adopt all remaining (N) / Keep all remaining (N)」批量项；modified 默认高亮 Keep（保守保护本地修改）；交互区无变更时不弹菜单 |
 | upgrade 非交互（0.1.1 之后） | `--no-interactive` 显式 / `--yes` / 无 tty / `CI=true` / `PISQUAD_NO_TTY` | 交互区退化为「全部采用新 + 备份」；管理区照旧自动覆盖；`exit 0` 不卡死；显式 `--interactive` 但无 tty（或带 `--yes`）时 warn 提示已退化，不静默失败 |
 
-install 的优先级决策表在 `src/lib/ui.ts` 的 `decideChannels()`：`--all` > `--with` / `--without` > `--yes` > 环境变量 `PISQUAD_WITH` / `PISQUAD_WITHOUT` > 有 tty 时的交互菜单 > 只装 core。
+install 的优先级决策表在 `src/lib/ui.ts` 的 `decideChannels()`：`--all` > `--with` / `--without` > `--yes` > 环境变量 `PISQUAD_WITH` / `PISQUAD_WITHOUT` > 有 tty 时的交互菜单 > 只装 core。模型选择的优先级独立于 channel 决策：`--model` > 交互输入 > 包内默认值。
 
 ### 8. 子命令表面
 
@@ -104,11 +105,22 @@ pisquad version    # 打印 cliVersion + version
 pisquad help
 ```
 
-install 侧开关：`--yes` / `--with <channels>` / `--without <channels>` / `--all` / `--dry-run`。
+install 侧开关：`--yes` / `--with <channels>` / `--without <channels>` / `--all` / `--dry-run` / `--model <model>`。
 
-upgrade 侧开关：`--prune`（删除「目标里有、包内已无」的文件，删前备份）/ `--dry-run`（只预览，不写盘）/ `--no-self`（跳过 CLI 自更新）/ `--with` / `--without` / `--yes` / `--interactive` / `--no-interactive`。
+upgrade 侧开关：`--prune`（删除「目标里有、包内已无」的文件，删前备份）/ `--dry-run`（只预览，不写盘）/ `--no-self`（跳过 CLI 自更新）/ `--with` / `--without` / `--yes` / `--interactive` / `--no-interactive`。upgrade 不提供模型相关开关，也不询问模型。
 
-### 9. 分阶段交付
+### 9. agent 模型归属
+
+agent 模板的 `model` 字段是子 agent 的模型来源（见 [[prds/subagent-lifecycle.md]]）。归属规则：
+
+- **包内默认值**：`assets/.pi/agents/` 五个模板的 `model` 统一为 `group/SubagentModel`
+- **安装时一次指定**：`pisquad install` 的交互流程在选完可选组件后追加一次模型输入，输入值写入目标项目**全部**内置 agent 模板的 `model` 字段
+- **优先级**：`--model <model>` > 交互输入 > 包内默认值
+- **不做校验**：不校验格式，也不校验模型是否可用；落盘时只保证 YAML 结构安全。所选模型能否使用取决于用户自己的 Pi provider 配置
+- **非交互 / 回车**：无 tty、`--yes` 或显式指定了 channel 参数时不询问模型，直接取包内默认值；交互时直接回车也是包内默认值
+- **upgrade 不问模型**：upgrade 不新增参数也不询问模型；升级时**每个 agent 各自保留本地 `model`**，比较、展示差异、采用新模板与自动升级（all-adopt）都保留；新版本新增的 agent 采用包内默认值
+
+### 10. 分阶段交付
 
 任务文件落在 `tasks/pisquad-cli/` 下，共 15 个，分四阶段：
 
@@ -132,5 +144,8 @@ upgrade 侧开关：`--prune`（删除「目标里有、包内已无」的文件
 - [x] `pisquad upgrade --interactive` 在无 tty（或带 `--yes`）时 warn 提示已退化；`--no-interactive` / 无 tty / `CI=true` 时不弹任何 prompt，直接「全部采用新 + 备份」，`exit 0` 不卡死
 - [x] 交互区（`docs/**`、`.pi/agents/**`、`.pi/skills/**`）在「Decide per file」策略下逐文件决策生效；管理区（`.pi/extensions/**`）仍自动覆盖 + 备份，不受交互开关影响
 - [x] `--prune` 只删除「目标里有、包内已无」的文件（删前备份）；不加 `--prune` 时这些文件一律保留
+- [x] `pisquad install` 交互流程在选完可选组件后追加一次模型输入，回车取包内默认值 `group/SubagentModel`，输入值写入全部内置 agent 模板
+- [x] `pisquad install --model <model>` 在无 tty / `--yes` 场景同样生效；不校验模型格式，也不校验可用性
+- [x] `pisquad upgrade` 不询问模型也不新增参数；升级后每个 agent 各自保留本地 `model`，新版本新增的 agent 采用包内默认值
 
 相关文档：[[architecture/overview.md]]，架构决策 [[architecture/decisions/0001-pisquad-cli.md]]、[[architecture/decisions/0003-interactive-upgrade.md]]，约定 [[conventions/install-state.md]]，任务列表 `tasks/pisquad-cli/`（阶段 4 见 [[tasks/pisquad-cli/15-interactive-upgrade.md]]），看板 [[current-state.md]]。

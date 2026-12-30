@@ -4,7 +4,8 @@ import { resolveTarget, stateFile } from "../lib/paths.js";
 import { which } from "../lib/env.js";
 import { logger } from "../lib/logger.js";
 import { atomicWriteFile } from "../lib/fs-safe.js";
-import { decideChannels, type Channels } from "../lib/ui.js";
+import { decideChannelsDetailed, promptAgentModel, type Channels } from "../lib/ui.js";
+import { DEFAULT_AGENT_MODEL } from "../lib/agent-model.js";
 import { writeState, readState } from "../lib/version.js";
 import { installChannels } from "../lib/plugins/index.js";
 
@@ -15,6 +16,31 @@ export interface InstallOptions {
   without?: string;
   all?: boolean;
   dryRun?: boolean;
+  /**
+   * Model to write into the agent templates that ship with the package.
+   *
+   * When omitted (and the install is not interactive enough to ask), the
+   * default model (`DEFAULT_AGENT_MODEL`) is used.
+   */
+  model?: string;
+}
+
+/**
+ * Injectable seams of the interactive part of the install.
+ *
+ * The install asks the user two questions: which optional channels to
+ * install and which model the agent templates should use. Both are hard to
+ * exercise from a test (they need a tty), so they can be replaced — the
+ * same pattern the upgrade decision layer uses (`DecisionDeps`).
+ *
+ * A cancellation (Ctrl+C) is modelled by a prompt that rejects: the install
+ * must let that rejection escape instead of continuing with a default.
+ */
+export interface InstallDeps {
+  /** Decide the optional channels; defaults to `decideChannelsDetailed`. */
+  decideChannels?: typeof decideChannelsDetailed;
+  /** Ask for the agent model; defaults to `promptAgentModel`. */
+  promptModel?: typeof promptAgentModel;
 }
 
 interface EnvironmentProbe {
@@ -31,6 +57,21 @@ function probeEnvironment(): EnvironmentProbe {
     codegraph: which("codegraph") !== null,
     entire: which("entire") !== null,
   };
+}
+
+/**
+ * Normalize an explicitly supplied model.
+ *
+ * A blank / whitespace-only value counts as "not supplied" so `--model ""`
+ * behaves like the flag was never passed (the interactive prompt may still
+ * ask). The value itself is NOT validated: neither the format nor the
+ * existence of the model is checked, the installer writes whatever the user
+ * asked for.
+ */
+export function normalizeModel(input?: string): string | undefined {
+  if (typeof input !== "string") return undefined;
+  const trimmed = input.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 function paintInstalled(channel: string): string {
@@ -68,7 +109,10 @@ function appendGitignoreRule(target: string): void {
  * - Honors the non-interactive contract: no tty + no flags → core only, exit 0.
  * - Honors --dry-run end-to-end (no writes, including state.json).
  */
-export async function installCommand(options: InstallOptions): Promise<void> {
+export async function installCommand(
+  options: InstallOptions,
+  deps: InstallDeps = {},
+): Promise<void> {
   const target = resolveTarget(options.target);
   const env = probeEnvironment();
   const dryRun = options.dryRun === true;
@@ -92,13 +136,15 @@ export async function installCommand(options: InstallOptions): Promise<void> {
     return;
   }
 
-  const channels = await decideChannels({
+  const decideChannels = deps.decideChannels ?? decideChannelsDetailed;
+  const decision = await decideChannels({
     all: options.all,
     with: options.with,
     without: options.without,
     yes: options.yes,
     target,
   });
+  const channels: Channels = decision.channels;
 
   // Gate optional channels on their host CLI availability.
   if (channels.codegraph && !env.codegraph) {
@@ -114,8 +160,28 @@ export async function installCommand(options: InstallOptions): Promise<void> {
     return;
   }
 
+  // Model resolution:
+  // 1. An explicit `--model` always wins and never triggers a prompt.
+  // 2. Otherwise we may ask once — but only when the install already asked
+  //    the user something (the optional-channel checkbox). Non-interactive
+  //    installs must not grow a new blocking question.
+  // 3. Falling back to the default model keeps every other path quiet.
+  //
+  // The question comes after the channel selection (that is the "component"
+  // question) and after the channel gating, so a doomed install never asks
+  // the user anything.
+  //
+  // A cancelled prompt (Ctrl+C) is NOT swallowed: it propagates exactly like
+  // the cancellation of the channel checkbox does, so the install aborts
+  // instead of continuing with a model the user never picked.
+  const explicitModel = normalizeModel(options.model);
+  const promptModel = deps.promptModel ?? promptAgentModel;
+  const model = explicitModel ?? (decision.prompted ? await promptModel() : undefined);
+  const effectiveModel = model ?? DEFAULT_AGENT_MODEL;
+  logger.info(`agent model: ${effectiveModel}`);
+
   try {
-    await installChannels(target, channels, { dryRun });
+    await installChannels(target, channels, { dryRun, model: effectiveModel });
   } catch (error) {
     logger.error(`install failed: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

@@ -17,6 +17,7 @@ pisquad CLI 所有**面向终端用户**的输出文本，包括但不限于：
 - help 文本（`pisquad help`、`--help` 输出）
 - warn / error / summary 横幅文案
 - 决策层选项（adopt / keep / edit、batch `Adopt all remaining (N)` / `Keep all remaining (N)`）
+- 安装流程追加的模型输入（`input` prompt，见 [[prds/pisquad-cli.md]]）
 
 ## 规则
 

@@ -95,7 +95,10 @@ export default function (pi: ExtensionAPI) {
       type: "before_agent_start",
       cwd: ctx.cwd,
       session_file: ctx.sessionManager.getSessionFile(),
-      prompt: event.prompt,
+      // Pi also fires `before_agent_start` for extension-triggered runs, whose
+      // `messageType` is "custom" and which carry a custom `message` instead of
+      // a user `prompt`. Only events carrying a prompt forward it.
+      ...("prompt" in event ? { prompt: event.prompt } : {}),
       skill_events: skillEvents,
     });
     const injected = parseInjectedContext(stdout);

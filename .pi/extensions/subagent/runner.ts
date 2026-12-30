@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentRecord } from "./store.js";
+import { buildChildSystemPrompt } from "./prompt.js";
 import type { LiveRunState, LiveToolState, ViewerEntry } from "./viewer-data.js";
 import {
 	collectDescendantPids,
@@ -79,7 +80,9 @@ export function startRun(options: RunOptions, hooks: RunHooks): RunHandle {
 	const promptDir = fs.mkdtempSync(path.join(os.tmpdir(), "pisquad-run-"));
 	const promptPath = path.join(promptDir, "system.md");
 	const runtimeNote = `Runtime note: bash uses a default timeout of ${resolveDefaultTimeout()} seconds when no timeout is supplied. Pass an explicit timeout for long commands.`;
-	const fullPrompt = [options.agent.systemPrompt.trim(), runtimeNote].filter(Boolean).join("\n\n");
+	// The role prompt stays first, the shared guidance follows it: see
+	// `prompt.ts` for why the guidance never overrides the role.
+	const fullPrompt = buildChildSystemPrompt(options.agent.systemPrompt, runtimeNote);
 	fs.writeFileSync(promptPath, fullPrompt, { encoding: "utf8", mode: 0o600 });
 
 	const args = ["--mode", "rpc", "--session", path.resolve(options.sessionPath), "--no-skills"];

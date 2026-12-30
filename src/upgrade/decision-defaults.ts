@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { select, editor, Separator } from "@inquirer/prompts";
 import pc from "picocolors";
@@ -33,6 +34,7 @@ export function buildDefaultDecisionDeps(
   const which = overrides.which ?? defaultWhich;
   const execCapture = overrides.execCapture ?? defaultExecCapture;
   const editorPrompt = overrides.editorPrompt ?? editor;
+  const newContent = overrides.newContent;
   return {
     promptStrategy: defaultPromptStrategy,
     promptFileDecision: defaultPromptFileDecision,
@@ -42,8 +44,10 @@ export function buildDefaultDecisionDeps(
         assetsRoot,
         which,
         execCapture,
+        newContent,
       }),
-    openEditor: (relPath: string) => defaultOpenEditor(relPath, target, assetsRoot, editorPrompt),
+    openEditor: (relPath: string) =>
+      defaultOpenEditor(relPath, target, assetsRoot, editorPrompt, newContent),
     sha256Content: defaultSha256Content,
   };
 }
@@ -62,6 +66,16 @@ export interface BuildDefaultDecisionDepsOptions {
    * real editor.
    */
   editorPrompt?: typeof editor;
+  /**
+   * Resolve the *effective* package content for a target-relative path.
+   *
+   * The upgrade command injects this hook so the diff preview and the
+   * `$EDITOR` merge buffer show exactly the content that would land on disk
+   * — for agent templates that means the shipped template with the user's
+   * locally configured model preserved. Returning `undefined` falls back to
+   * reading the shipped asset file.
+   */
+  newContent?: (relPath: string) => string | undefined;
 }
 
 /**
@@ -209,9 +223,19 @@ function describeEntry(entry: PlanEntry): string {
 }
 
 /**
- * Render a unified diff for the file. Uses the system `diff` CLI when
- * available; otherwise prints the new version's full content under a clear
- * header so the user can still review what would land.
+ * Render a unified diff (or contents) for one file.
+ *
+ * The "new" side is either the shipped asset file at `toAbs` or — when
+ * `toContent` is given — an in-memory content that differs from the shipped
+ * bytes (an agent template with the user's locally configured model
+ * preserved). `diff -u` only works on files, so in-memory content is
+ * materialised in a throw-away temp directory (outside the install target)
+ * that is removed again in a `finally` block. The diff header shows the
+ * asset path, never the temp path.
+ *
+ * Uses the system `diff` CLI when available; otherwise prints the new
+ * version's full content under a clear header so the user can still review
+ * what would land.
  *
  * Returns the rendered string (also printed to the upgrade log) so callers
  * that want to keep the diff around — e.g. for a `--diff-out` flag — can
@@ -230,28 +254,60 @@ async function defaultRenderUnifiedDiff(
     which: defaultWhich,
     execCapture: defaultExecCapture,
   },
+  toContent?: string,
 ): Promise<string> {
   logger.info(`--- unified diff for ${relPath} ---`);
   if (deps.which("diff") !== null) {
-    const result = await deps.execCapture("diff", ["-u", fromAbs, toAbs]);
-    const stdout = result.stdout.trim();
-    if (stdout.length === 0) {
-      logger.info("(files are identical)");
-      return "";
+    const temp = toContent === undefined ? null : writeTempContent(toContent, fromAbs);
+    const toPath = temp?.path ?? toAbs;
+    try {
+      const result = await deps.execCapture("diff", ["-u", fromAbs, toPath]);
+      // Show the asset path in the header instead of the temp file path.
+      const stdout = result.stdout.trim().split(toPath).join(toAbs).trim();
+      if (stdout.length === 0) {
+        logger.info("(files are identical)");
+        return "";
+      }
+      for (const line of stdout.split(/\r?\n/)) printDiffLine(line);
+      if (result.exitCode > 1) {
+        // diff exits 1 when files differ — expected. > 1 means actual error.
+        logger.warn(`diff exited ${result.exitCode}: ${result.stderr.trim()}`);
+      }
+      return stdout;
+    } finally {
+      temp?.cleanup();
     }
-    for (const line of stdout.split(/\r?\n/)) printDiffLine(line);
-    if (result.exitCode > 1) {
-      // diff exits 1 when files differ — expected. > 1 means actual error.
-      logger.warn(`diff exited ${result.exitCode}: ${result.stderr.trim()}`);
-    }
-    return stdout;
   }
   // Fallback: print the new version in full so the user can still review.
   logger.info("(diff CLI not found; showing new version in full)");
   logger.info("New version from assets:");
-  const newContent = readFileSync(toAbs, "utf-8");
+  const newContent = toContent ?? readFileSync(toAbs, "utf-8");
   for (const line of newContent.split(/\r?\n/)) printDiffLine(line);
   return newContent;
+}
+
+/**
+ * Materialise `content` in a throw-away temp directory so `diff -u` can be
+ * used on it. The caller MUST call `cleanup()` — the directory lives in the
+ * OS temp dir, never inside the install target, so a dry-run cannot touch
+ * the user's project.
+ */
+function writeTempContent(
+  content: string,
+  likePath: string,
+): { path: string; cleanup: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), "pisquad-preview-"));
+  const path = join(dir, basename(likePath));
+  try {
+    writeFileSync(path, content, "utf-8");
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+  return {
+    path,
+    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+  };
 }
 
 /**
@@ -309,15 +365,30 @@ async function defaultRenderUnifiedDiffForEntry(
     assetsRoot: string;
     which: (cmd: string) => string | null;
     execCapture: typeof defaultExecCapture;
+    /**
+     * Effective package content resolver. When it returns a string for the
+     * entry, that content replaces the shipped asset file as the "new" side
+     * of the preview (agent templates with the user's model preserved).
+     */
+    newContent?: (relPath: string) => string | undefined;
   },
 ): Promise<string> {
   if (kind === "modified") {
     const fromAbs = join(ctx.target, relPath);
     const toAbs = join(ctx.assetsRoot, relPath);
-    return defaultRenderUnifiedDiff(relPath, fromAbs, toAbs, {
-      which: ctx.which,
-      execCapture: ctx.execCapture,
-    });
+    // The effective content (when the caller supplies one) replaces the
+    // shipped asset file as the "new" side of the preview.
+    const effective = ctx.newContent?.(relPath);
+    return defaultRenderUnifiedDiff(
+      relPath,
+      fromAbs,
+      toAbs,
+      {
+        which: ctx.which,
+        execCapture: ctx.execCapture,
+      },
+      effective,
+    );
   }
   if (kind === "added") {
     const toAbs = join(ctx.assetsRoot, relPath);
@@ -370,6 +441,7 @@ export async function defaultOpenEditor(
   target: string,
   assetsRoot: string,
   editorPrompt: typeof editor = editor,
+  newContent?: (relPath: string) => string | undefined,
 ): Promise<string> {
   const currentPath = join(target, relPath);
   const newPath = join(assetsRoot, relPath);
@@ -382,12 +454,20 @@ export async function defaultOpenEditor(
     );
   }
   let incoming = "";
-  try {
-    incoming = readFileSync(newPath, "utf-8");
-  } catch (error) {
-    logger.warn(
-      `could not read new version of ${relPath}: ${error instanceof Error ? error.message : String(error)}`,
-    );
+  // The "incoming" side is the effective package content — for agent
+  // templates that is the shipped template with the user's locally
+  // configured model preserved, i.e. exactly what an "adopt" would write.
+  const effective = newContent?.(relPath);
+  if (effective !== undefined) {
+    incoming = effective;
+  } else {
+    try {
+      incoming = readFileSync(newPath, "utf-8");
+    } catch (error) {
+      logger.warn(
+        `could not read new version of ${relPath}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   logger.info(`--- editing ${relPath} ---`);

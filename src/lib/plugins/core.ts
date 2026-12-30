@@ -1,9 +1,21 @@
-import { copyDir } from "../copy.js";
+import { copyDir, type CopyOptions } from "../copy.js";
 import { resolveAsset } from "../paths.js";
 import { atomicWriteFile } from "../fs-safe.js";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
-import type { PluginOptions } from "./types.js";
+import { withAgentModel } from "../agent-model.js";
+import type { Logger, PluginOptions } from "./types.js";
+
+/** Options for the core channel: the plugin options plus the agent model. */
+export interface CoreInstallOptions extends PluginOptions {
+  /**
+   * Model to write into the agent templates shipped by this package.
+   *
+   * When omitted the templates keep whatever `model:` value they carry in
+   * `assets/.pi/agents/`.
+   */
+  model?: string;
+}
 
 /**
  * Single source of truth for the core-channel extension set. Both the
@@ -35,6 +47,40 @@ export const EXTENSION_DIRS = new Set([
 ]);
 
 /**
+ * Copy the agent templates that ship with this package into
+ * `<target>/.pi/agents/`, rewriting the `model:` frontmatter field with the
+ * model the user picked at install time.
+ *
+ * Scope rules:
+ * - Only files that exist in `assets/.pi/agents/` are written. A user's own
+ *   extra agents (files that live only under `<target>/.pi/agents/`) are left
+ *   untouched — the installer never reaches into content it did not ship.
+ * - The rewrite happens while copying (via `copyDir`'s `transform` hook), so
+ *   the file on disk is written once with the final content — no
+ *   read-modify-write of the user's tree, no second traversal.
+ * - `--dry-run` writes nothing.
+ */
+function installAgentTemplates(
+  source: string,
+  destination: string,
+  model: string | undefined,
+  dryRun: boolean,
+  logger: Logger,
+): void {
+  const options: CopyOptions = {
+    transform: (relativePath, content) =>
+      model && relativePath.endsWith(".md") ? withAgentModel(content, model) : content,
+  };
+  if (dryRun) options.dryRun = true;
+  copyDir(source, destination, options);
+  logger.info(
+    dryRun
+      ? `[dry-run] copy agents → .pi/agents (model: ${model ?? "template default"})`
+      : `copied agents → .pi/agents (model: ${model ?? "template default"})`,
+  );
+}
+
+/**
  * Copy the "core" payload (agents, skills, only the always-on extensions
  * subagent + wikilink-lint + bash-guard source trees).
  *
@@ -44,11 +90,21 @@ export const EXTENSION_DIRS = new Set([
  * entire optional", and avoids shipping codegraph source without its
  * `node_modules` (which would break `import typebox` at pi load time).
  */
-export async function installCore(target: string, opts: PluginOptions): Promise<void> {
+export async function installCore(target: string, opts: CoreInstallOptions): Promise<void> {
   const logger = opts.logger;
   const baseAsset = resolveAsset(".pi");
 
-  const simpleDirs = ["agents", "skills"];
+  // Agent templates: copied through `copyDir`'s transform hook so the
+  // selected model can be baked into the frontmatter on the way in.
+  const agentsSource = join(baseAsset, "agents");
+  const agentsDestination = join(target, ".pi", "agents");
+  if (!existsSync(agentsSource)) {
+    logger.warn(`Skipping missing asset directory: ${agentsSource}`);
+  } else {
+    installAgentTemplates(agentsSource, agentsDestination, opts.model, opts.dryRun === true, logger);
+  }
+
+  const simpleDirs = ["skills"];
   for (const sub of simpleDirs) {
     const source = join(baseAsset, sub);
     const destination = join(target, ".pi", sub);

@@ -4,7 +4,7 @@
 
 现有 `subagent` 扩展对外只有一个 `subagent` 工具，用 single / parallel / chain 三种形态驱动子 pi 进程。委派是同步等待式调用，主 agent 在结果返回前占住自己的轮次。子进程随父会话一起消失，父会话结束即失去全部工作成果。子 agent 之间没有互相发现与通信的通道。被中断的子 agent 只留一行摘要。
 
-本地实现已采用会话自持的子 agent 模型，并把工具接口拆成主侧 4 个工具与子侧 2 个工具。这里的“会话自持”指子 agent 历史与元数据独立持久化、可在原父会话重载后恢复；它不让进程脱离会话生命周期继续运行。旧 `subagent` 工具与 single / parallel / chain 形态退出。该改造仍是本地开发内容，尚未进入已发布的 `@nicklin/pisquad@0.3.2`。
+本地实现已采用会话自持的子 agent 模型，并把工具接口拆成主侧 4 个工具与子侧 2 个工具。这里的“会话自持”指子 agent 历史与元数据独立持久化、可在原父会话重载后恢复；它不让进程脱离会话生命周期继续运行。旧 `subagent` 工具与 single / parallel / chain 形态退出。该实现已同步进 `assets/` 并与 CLI 同号 0.4.0，发布尚未确认；已发布版本仍是 `@nicklin/pisquad@0.3.2`，迁移与风险见 [[release-notes-0.4.0-draft.md]]。
 
 ## 目标
 
@@ -146,11 +146,11 @@ bash 调用沿用 300s 默认超时。
 
 ## 验收与验证状态
 
-任务 01–05 已完成，4 + 2 工具接口的本地实现已通过自动化验证。先前已使用实际安装的 Pi 1.5.0 与隔离 mock provider 完成主 / 子进程链路冒烟，覆盖异步执行、自动唤醒、同一会话重启与历史恢复、不同父会话隔离、上下文 `20%` / `1M` 和同伴工具。测试覆盖主侧 4 个与子侧 2 个工具、持久化（包括真实 `custom_message`）、单子进程运行约束、静默 / 唤醒 / 挂起行为，旧发布版本仍在 `assets/` 路径上保持测试覆盖。
+任务 01–05 已完成，4 + 2 工具接口的本地实现已通过自动化验证。先前已使用实际安装的 Pi 1.5.0 与隔离 mock provider 完成主 / 子进程链路冒烟，覆盖异步执行、自动唤醒、同一会话重启与历史恢复、不同父会话隔离、上下文 `20%` / `1M` 和同伴工具。测试覆盖主侧 4 个与子侧 2 个工具、持久化（包括真实 `custom_message`）、单子进程运行约束、静默 / 唤醒 / 挂起行为，旧发布版本曾在 `assets/` 路径上保持测试覆盖；`assets/` 同步为 4 + 2 新实现后该前提不再成立。
 
 `/subagents` 面板与全屏只读详情的本地实现已完成。变更前全量套件 `pnpm test` 通过 352 项，扩展严格类型检查通过，宽测试配置 `tsconfig.test-runtime.json` 仍有此前已知、未触碰部分的报错。真实 Pi 1.5.0 加合成会话 PTY 检查 42 项通过，覆盖无额外模型请求、`Esc` 还原焦点、`Tab` 在同一筛选列表内切换、`Ctrl+T` 显示的 Thinking 切换、`Ctrl+O` 展开工具输出、`Enter` 进入详情与自动跟随。大于 16MB 的 JSONL 测试覆盖累计所有实际 assistant 消息的 input + output + cacheRead + cacheWrite，不重复计入工具与摘要，并覆盖完整活动分支与增量追加、重载。
 
-下一步由用户在当前真实宿主 Pi 中重载扩展，并使用正常用户选择的 provider 重载原父会话进行实机手动验证。验证通过后再同步 `assets/` 的模板与扩展。当前实现没有发布，`@nicklin/pisquad@0.3.2` 仍代表最新发布版本。
+宿主手动验证已完成：用户在真实宿主 Pi 中确认了面板，并重载原父会话确认 idle 子 agent 恢复。`assets/` 的 agent 模板、skill 与 4 + 2 工具扩展已同步，CLI 与 assets 同号 0.4.0。发布尚未确认，`@nicklin/pisquad@0.3.2` 仍代表最新已发布版本；迁移与风险见 [[release-notes-0.4.0-draft.md]]。
 
 - [x] 子 agent 在 idle 状态零进程；自动化验证生命周期与持久化路径
 - [x] running 状态只存在一个 Pi RPC 子进程
@@ -167,7 +167,7 @@ bash 调用沿用 300s 默认超时。
 - [x] 面板列表展示累计 Tokens 并能从持久化历史回补，模型端 `subagent_query` 返回不变
 - [x] `Enter` 进入全屏只读详情，默认显示 Pi 可展示的 Thinking 块，工具块 `Ctrl+O` 展开，自动跟随，键位与切换行为符合约定
 - [x] 详情页分隔线将会话正文与顶部身份栏、底部状态栏分开，切换 agent 给出方向提示
-- [ ] 由用户在当前真实宿主 Pi 中重载扩展后手动重载原父会话，使用正常用户选择的 provider 确认 idle 子 agent 可用；跨重载保留与恢复仍待实机验证
-- [ ] 宿主验证通过后同步 `assets/` 的 agent 模板、skill 与 4 + 2 工具扩展实现
+- [x] 由用户在当前真实宿主 Pi 中重载扩展后手动重载原父会话，使用正常用户选择的 provider 确认 idle 子 agent 可用（记录见 [[tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md]]）
+- [x] 宿主验证通过后同步 `assets/` 的 agent 模板、skill 与 4 + 2 工具扩展实现
 
 相关文档：任务目录 `tasks/subagent-lifecycle/`，看板 [[current-state.md]]。

@@ -52,6 +52,20 @@ export interface DiffTreeOptions {
    * a synthetic assets tree without mutating the shipped assets.
    */
   assetsRoot?: string;
+  /**
+   * Resolve the *effective* package content for a target-relative path.
+   *
+   * Some shipped files are shipped with a default value that the user may
+   * have customised locally — most notably the agent templates, whose
+   * `model:` frontmatter field is preserved across upgrades. When this hook
+   * returns a string, the package side of the diff is hashed from that
+   * content instead of the asset file's raw bytes. Returning `undefined`
+   * falls back to the asset file.
+   *
+   * The hook is consulted for every package-side file, so implementations
+   * should be cheap (a map lookup is the expected shape).
+   */
+  resolveContent?: (relPath: string) => string | undefined;
 }
 
 export interface DiffPlan {
@@ -187,6 +201,21 @@ export async function diffTree(
   }
 
   const plan: DiffPlan = { modified: [], added: [], removed: [], unchanged: [] };
+
+  // Apply the content overlay: when the caller supplies an effective content
+  // for a package-side file (e.g. an agent template with the user's local
+  // model preserved), the package side of the diff must be hashed from that
+  // content instead of the asset file's raw bytes. Without this, a pure
+  // model difference would look like a user modification and the upgrade
+  // would overwrite the user's choice.
+  if (opts.resolveContent) {
+    for (const rel of Object.keys(toHash)) {
+      const content = opts.resolveContent(rel);
+      if (content === undefined) continue;
+      toHash[rel] = createHash("sha256").update(content, "utf-8").digest("hex");
+    }
+  }
+
   const seen = new Set<string>();
   for (const [rel, toHashValue] of Object.entries(toHash)) {
     seen.add(rel);

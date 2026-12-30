@@ -20,6 +20,16 @@ if (process.env.FAKE_PI_TREE_PID_FILE) {
   const sleeper = spawn("sleep", ["999"], { stdio: "ignore", detached: true });
   fs.writeFileSync(process.env.FAKE_PI_TREE_PID_FILE, String(sleeper.pid));
 }
+// The runtime hands the composed child system prompt to pi as a file
+// (`--append-system-prompt <file>`). Tests that assert on the prompt
+// ask for a copy of that file.
+const promptDump = process.env.FAKE_PI_PROMPT_DUMP;
+if (promptDump) {
+  const promptIndex = process.argv.indexOf("--append-system-prompt");
+  if (promptIndex >= 0) {
+    try { fs.copyFileSync(process.argv[promptIndex + 1], promptDump); } catch { /* best effort */ }
+  }
+}
 process.on("message", (message) => {
   if (ipcLog) fs.appendFileSync(ipcLog, `${JSON.stringify(message)}\n`);
   if (message?.type === "pisquad_peer_delivery") {
@@ -50,6 +60,18 @@ rl.on("line", (line) => {
     return;
   }
   write({ type: "response", id: command.id, command: command.type, success: true });
+  if (mode === "slow_settle") {
+    // Answer only after a delay: the idle watchdog freezes the child
+    // in between, so a resume has to thaw it before the answer lands.
+    const delay = Number(process.env.FAKE_PI_SETTLE_DELAY_MS) || 600;
+    setTimeout(() => {
+      write({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: `slow answer:${command.message}` }], usage: { totalTokens: 250 }, stopReason: "stop" } });
+      write({ type: "turn_end", message: { usage: { totalTokens: 250 } } });
+      write({ type: "agent_settled" });
+      logCommand({ kind: "event", type: "agent_settled" });
+    }, delay);
+    return;
+  }
   if (mode === "extension_error") {
     write({ type: "extension_error", error: "fake extension blew up" });
     return;

@@ -1,4 +1,4 @@
-import { copyFileSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export interface CopyOptions {
@@ -10,6 +10,18 @@ export interface CopyOptions {
    * deliberately do not follow during a recursive copy).
    */
   onSkip?: (relativePath: string, reason: string) => void;
+  /**
+   * Optional content transform for regular files.
+   *
+   * When provided, a file is read as UTF-8 text, handed to `transform` and
+   * the result is written instead of the original bytes. This lets a copy
+   * rewrite content on the way in (e.g. bake the selected model into an
+   * agent template's frontmatter) without a second traversal of the tree.
+   *
+   * The transform path is text-only: use it for text trees (the agent
+   * templates), not for binary payloads.
+   */
+  transform?: (relativePath: string, content: string) => string;
 }
 
 /** Recursively copy a directory, optionally filtering entries or running as a preview. */
@@ -37,6 +49,10 @@ export function copyDir(src: string, dest: string, options: CopyOptions = {}): v
       } else {
         if (options.dryRun) {
           console.log(`copy ${entryRelativePath}`);
+        } else if (options.transform) {
+          mkdirSync(dirname(destination), { recursive: true });
+          const content = readFileSync(source, "utf8");
+          writeFileSync(destination, options.transform(entryRelativePath, content), "utf8");
         } else {
           mkdirSync(dirname(destination), { recursive: true });
           copyFileSync(source, destination);
