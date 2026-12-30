@@ -1,0 +1,27 @@
+{
+  "branch": "master",
+  "checkpoint_id": "3a2c13650619",
+  "checkpoints_count": 4,
+  "cli_version": "0.8.42",
+  "files_touched": [
+    "docs/README.md",
+    "docs/glossary.md"
+  ],
+  "sessions": [
+    {
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "metadata": "/0/metadata.json",
+      "prompt": "/0/prompt.txt",
+      "transcript": "/0/full.jsonl"
+    }
+  ],
+  "strategy": "manual-commit",
+  "token_usage": {
+    "api_call_count": 8,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 798528,
+    "input_tokens": 9057,
+    "output_tokens": 7443
+  }
+}
