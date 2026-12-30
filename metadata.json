@@ -1,0 +1,26 @@
+{
+  "branch": "main",
+  "checkpoint_id": "f39b81a3df31",
+  "checkpoints_count": 1,
+  "cli_version": "0.9.0",
+  "files_touched": [
+    "src/lib/plugins/core.ts"
+  ],
+  "sessions": [
+    {
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "metadata": "/0/metadata.json",
+      "prompt": "",
+      "transcript": "/0/full.jsonl"
+    }
+  ],
+  "strategy": "manual-commit",
+  "token_usage": {
+    "api_call_count": 2,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 170368,
+    "input_tokens": 11860,
+    "output_tokens": 10598
+  }
+}
