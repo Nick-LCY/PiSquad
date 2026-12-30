@@ -1,0 +1,31 @@
+{
+  "branch": "main",
+  "checkpoint_id": "be113bdcb838",
+  "checkpoints_count": 1,
+  "cli_version": "0.9.0",
+  "files_touched": [
+    "README.md",
+    "README.zh.md",
+    "assets/docs/architecture/decisions/0001-pisquad-cli.md",
+    "assets/docs/architecture/overview.md",
+    "assets/docs/conventions/install-state.md",
+    "docs/architecture/overview.md"
+  ],
+  "sessions": [
+    {
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "metadata": "/0/metadata.json",
+      "prompt": "/0/prompt.txt",
+      "transcript": "/0/full.jsonl"
+    }
+  ],
+  "strategy": "manual-commit",
+  "token_usage": {
+    "api_call_count": 2,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 317888,
+    "input_tokens": 5992,
+    "output_tokens": 6506
+  }
+}
