@@ -1,0 +1,63 @@
+{
+  "branch": "main",
+  "checkpoint_id": "9c49223be892",
+  "checkpoints_count": 87,
+  "cli_version": "0.12.2",
+  "files_touched": [
+    ".gitignore",
+    "docs/architecture/decisions/0005-subagent-lifecycle.md",
+    "docs/architecture/overview.md",
+    "docs/conventions/install-state.md",
+    "docs/current-state.md",
+    "docs/prds/subagent-lifecycle.md",
+    "docs/tasks/subagent-lifecycle/02-lifecycle-and-persistence.md",
+    "docs/tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md",
+    "docs/tasks/subagent-lifecycle/07-panel-tokens-and-detail-view.md",
+    "test/subagent/lifecycle.test.ts",
+    "test/subagent/panel-command.test.ts",
+    "test/subagent/panel.test.ts",
+    "test/subagent/store-layout.test.ts",
+    "test/subagent/store.test.ts",
+    "test/subagent/viewer-data.test.ts",
+    "test/subagent/viewer-render.test.ts",
+    "test/subagent/viewer.test.ts"
+  ],
+  "redaction": {
+    "layers": {
+      "betterleaks": 2,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 13,
+      "credentialed_uri": 0,
+      "entropy": 11,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    },
+    "replacements": 26
+  },
+  "sessions": [
+    {
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "metadata": "/0/metadata.json",
+      "prompt": "/0/prompt.txt",
+      "transcript": "/0/full.jsonl"
+    },
+    {
+      "compact_transcript": "/1/transcript.jsonl",
+      "content_hash": "/1/content_hash.txt",
+      "metadata": "/1/metadata.json",
+      "prompt": "/1/prompt.txt",
+      "transcript": "/1/full.jsonl"
+    }
+  ],
+  "strategy": "manual-commit",
+  "token_usage": {
+    "api_call_count": 187,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 23377831,
+    "input_tokens": 431085,
+    "output_tokens": 77372
+  }
+}

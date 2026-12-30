@@ -1,0 +1,59 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "9c49223be892",
+  "session_id": "session",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-29T08:41:08.70019789Z",
+  "branch": "main",
+  "checkpoints_count": 39,
+  "save_step_count": 38,
+  "files_touched": [
+    ".gitignore",
+    "docs/architecture/decisions/0005-subagent-lifecycle.md",
+    "docs/architecture/overview.md",
+    "docs/conventions/install-state.md",
+    "docs/current-state.md",
+    "docs/prds/subagent-lifecycle.md",
+    "docs/tasks/subagent-lifecycle/02-lifecycle-and-persistence.md",
+    "docs/tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md",
+    "docs/tasks/subagent-lifecycle/07-panel-tokens-and-detail-view.md",
+    "test/subagent/lifecycle.test.ts",
+    "test/subagent/panel-command.test.ts",
+    "test/subagent/panel.test.ts",
+    "test/subagent/store-layout.test.ts",
+    "test/subagent/store.test.ts",
+    "test/subagent/viewer-data.test.ts",
+    "test/subagent/viewer-render.test.ts",
+    "test/subagent/viewer.test.ts"
+  ],
+  "agent": "Pi",
+  "model": "subagentmodel",
+  "turn_id": "ad656b22901a",
+  "checkpoint_transcript_start": 19,
+  "transcript_lines_at_start": 19,
+  "compact_transcript_start": 6,
+  "token_usage": {
+    "input_tokens": 202248,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 6371444,
+    "output_tokens": 45945,
+    "api_call_count": 79
+  },
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 42
+  }
+}
