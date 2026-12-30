@@ -1,0 +1,2 @@
+{"v":1,"agent":"pi","cli_version":"0.12.2","type":"user","ts":"2026-12-29T09:18:02.404Z","content":[{"text":"hello"}]}
+{"v":1,"agent":"pi","cli_version":"0.12.2","type":"assistant","ts":"2026-12-29T09:18:02.408Z","id":"cea24b74","model":"endturn-fixture","input_tokens":7,"output_tokens":3,"content":[{"type":"text","text":"after-tool:9"}]}

@@ -1,0 +1,109 @@
+请只读侦察当前仓库 .pi 下 subagent 最新实现。用户想知道最新的 subagent 相关工具的 prompt 是什么。核对 4+2 个工具的原文，按工具列出准确的 description、promptSnippet、promptGuidelines（如无也指明）、参数注释（单列）、文件路径与行号。核对是否有单独注册的模型提示引导。只报告仓库公开项目源码中定义的字符串，不读取任何会话或敏感配置，不改文件。遵循工具约定先 codegraph_explore。
+
+---
+
+只读核查最近几次 git 改动带来的 subagent 提示词变化，当前本地 .pi 和 assets 区别。查找工具 description 之外其他实际注入给主/子模型的工具使用说明、system prompt 片段、动态 prompt 模板，返回准确原文、文件路径和行号，提示哪些是条件注入。如有独立的角色模板无需完整复制。只查仓库公开源码和项目文档，不看任何会话数据、敏感配置。不修改文件，遵循工具约定先 codegraph_explore。
+
+---
+
+检查并仅编辑本地 .pi/skills/workflow/SKILL.md 和 .pi/skills/workflow/orchestration.md 中直接相关的协作提示。保持简洁和一致，针对主 Agent 不轮询或 sleep 等待，继续独立工作，无事可做就结束当前轮次，待非空回复自动唤醒后继续原任务；对同伴通信说明 agent_send 成功后子 Agent 当轮必须立即结束，最终文本留空，任何非空文字会回传主 Agent，后续轮次可正常工作。避免重复冗余或相互矛盾，有不涉及的文件不要改。不要改 assets、代码、其他文档或角色文件。不提交。回报实际改动和检查。
+
+---
+
+在本地 .pi/extensions/subagent 下实际修改工具 prompt，按用户要求处理两点。1. subagent_create 和 subagent_prompt 说明自动通知有内容的回复，主 agent 继续独立工作，没有其他工作就结束当前轮次以便后续消息唤醒，禁止用 sleep 或轮询等待；subagent_query 仅用于有目的的进度/问题/历史检查，不轮询等待。2. agent_send 明确要求成功发送后立刻结束当前轮次，最终文本留空，不要输出确认、总结、静默标记等，任何非空最终文本都会上报主会话。失败可处理，不要影响后续轮次。保留既有语义，简明自然英文。仅改本地工具提示词，按仓库惯例增加或更新针对这些提示词的自动化测试，优先利用现有注册逻辑与测试，不改运行时行为、assets、角色模板或文档。先用 codegraph_explore。用 nvm + pnpm 跑相关测试和类型检查，报告改动文件与提示词最终原文和验证结果。不要提交。
+
+---
+
+请对刚才你改的两个 workflow 文件做最后措辞检查。有一项语义要区分：接收方可能正忙而被 steer，不一定是新轮次。静默只适用于发送方本轮，发送方后续轮次可正常回复。若之前把接收方写成必定下一轮请修正。请把新增的等待策略小标题改为简洁的「等待子 Agent 回复」并确保不重复长段规则，返回新增行原文。只改刚才那两个文件。
+
+---
+
+用户最新要求：workflow 中不需要提到 agent_send，而是说明子 agent 之间可以互相发现和沟通即可。不要让主 agent 了解到子 agent 沟通的实现细节。请实际修改 .pi/skills/workflow/SKILL.md 和 .pi/skills/workflow/orchestration.md，查遍本地 workflow，包括工具表格和 handoff，去掉子侧工具名 agent_list、agent_send 以及子侧工具数量、实现方式、steer 投递、发送后静默/回传细节等，只需自然表述同一父会话内的子 agent 可互相发现和沟通。保留主侧四工具使用方法、异步自动唤醒、无独立工作就结束当前轮次、不轮询不 sleep 等待的规则；用简练书面中文，不重复，不要额外解释背景。验证本地 workflow 所有文件无子侧工具名。勿改 assets、角色或其他文件，无需提交。
+
+---
+
+请把以下消息原样发送给同一会话中 id 为 peer-check 的子 Agent，此任务只需投递一次。消息正文为「这是本地消息投递测试，请直接向主会话回复 PEER_RECEIVED_42，不要给我回信，不要做其他操作。」
+
+---
+
+只读检查当前 .pi/extensions/subagent/index.ts 和 peer.ts、.pi/skills/workflow 下改动和 test/subagent/tool-descriptions.test.ts。先 codegraph_explore。只审阅本次修改。核对：主侧提示不要暴露子 agent 互相发现和沟通的实现细节，明确不 sleep 不轮询、无事结束当前轮次；子侧发送成功后当轮再无输出；不改运行逻辑。指出具体阻塞或问题，若通过只需简短说明并提供最终工具改动句原文。不要改任何文件。
+
+---
+
+刚才一次真实发送测试发现，worker 成功调用 agent_send 后仍照模板生成 Completed / Files Changed / Notes 报告。请先 codegraph_explore 并检查 .pi/agents/ 五个模板，实际修改这些子侧角色提示词，给会覆盖静默要求的输出指令添加简洁、一致的例外。规则：成功 agent_send 为本轮最后动作，直接结束当前轮次，最终回复必须为空（零字符），不得输出报告/确认/静默标记。优先于下方所有输出格式，后续轮次正常。保持各自语言和风格，避免多余重复。只改本地 .pi/agents/ 下相关模板，勿改其他文件、运行逻辑、主侧 workflow 或 assets。请回复实际改动、模板原文和核对结果，不要提交。
+
+---
+
+请把以下消息原样发送给同一会话中 id 为 peer-check 的子 Agent，此任务只需投递一次。消息正文为「这是本地消息投递测试，请直接向主会话回复 PEER_RECEIVED_43，不要给我回信，不要做其他操作。」
+
+---
+
+仅做可行性调查，不改代码。用户问：可否给工具(agent_send 等)加一个参数，允许在某次工具调用结束后直接进入等待状态？请优先检查本地实际安装的 @earendil-works 或 @mariozechner/pi-coding-agent、pi-agent-core 的真实依赖源码、类型、docs 和版本，按约定先 codegraph_explore。确认是否有原生 ToolResult/AgentToolResult/ToolDefinition/extension hooks 的 stop/endTurn/terminate/wait 等机制，ctx.abort() 的时机、工具结果持久化、是否存在 tool_execution_end/turn_end 后安全阻止下一次 LLM 调用的方法、有无 abort 字样误报。挑关键方法和行号，明确已核实还是推断。不读敏感信息、会话、不改文件。尽量精简。
+
+---
+
+用户正在考虑给 agent_send 加一个可选参数，某次工具成功后直接进入等待状态，避免子 agent 最后输出上报主会话。仅做只读可行性分析，按约定先 codegraph_explore。查本项目本地 .pi/extensions/subagent 主子协议和管理逻辑，给出能否以安全方式在 agent_send 结果已持久化后释放当前进程回到 idle，后续同伴或主消息能否恢复、失败/并发待处理消息/终止时序、无需新状态与确需区分处、主侧工具能否类似使用。指出单纯抑制通知和真正结束模型轮次的区别、关键行号。不要改文件/不要查会话或敏感配置。请精炼回复。
+
+---
+
+用户明确授权增加 agent_send({ id, message, endTurn?: boolean })。你负责实际实现本地 .pi/extensions/subagent/ 的 Typescript 与 endTurn 测试，不修改 workflow、角色模板、assets。不提交。先 codegraph_explore，再检查项目实际安装 Pi API/源码。目标：默认 false，成功且显式 true 才在工具结果完整记录后结束当前轮次回到可重新唤醒的 idle；不产生额外模型调用，不上报主，不伪造空结果掩盖后续输出；发送失败保持正常工作，不影响未来轮次，处理并发投递、同批工具边界。不要通过简单屏蔽通知、粗暴杀进程、破坏历史实现。优先 Pi 原生能力，审慎判断是否可以用 turn_end + ctx.abort 等生命周期，处理 runner/manager 的 aborted/失败/空文本/同伴重复唤醒，确保后续可恢复。若 SDK 不支持请找可行的最小替代、如需较大改动先向我报告。工具描述建议需要只交接不回报时用 endTurn:true，保留原有功能；endTurn:false/省略则正常继续。请用 nvm+pnpm 添加并跑自动化测试和类型检查。另一个 worker 正收尾 peer.ts 描述与 test/subagent/tool-descriptions.test.ts，开始先做分析，我会告知可修改这两个文件的时机。另有侦察在查 SDK/API，给你补充线索。请尽快给出可落地的实现。
+
+---
+
+用户已授权新增 agent_send({ id, message, endTurn?: boolean })。请实际修改刚才五个模板，把刚加的空文本强制例外改成精简、明确的调用指引。只把结果交给同伴时明确使用 endTurn: true 让工具在成功后自动结束本轮，优先于报告格式，后续消息可唤醒；若还要继续工作或向主会话汇报，省略它（默认 false），发送失败仍可继续处理。各自语言、1-2 句即可，尽量放入已有角色约束，去掉“手动生成空回复”这类旧指示。勿提主侧 workflow，勿改模板以外文件。不要提交。
+
+---
+
+请负责为此次新增的子 Agent 工具 agent_send({id, message, endTurn?:boolean}) 准备并运行真实 Pi 隔离 mock provider 验证，专查是否出现额外的模型调用。先 codegraph_explore，定位既有 smoke/测试设施，仅处理独立的新测试文件或临时目录，不修改现有文件；若可行在项目留一个简练可维护的真实 SDK 集成测试以覆盖此行为，如需大型脚本则只放 /tmp。用户要求只有显式 true 且成功时才会在结果记录后直接回到可恢复 idle，需确认 1. 成功后无额外模型请求/主回报且历史保留 2. 新传入消息唤醒并能正常回报 3. false 和失败不会吞掉下次模型请求。请尽量复用已有设施，勿使用真实用户配置或凭据，不看已有会话。nvm + pnpm 管理 JS。另一 worker 正在实际实现，先完成独立测试准备或基线，随后返回说明，不要轮询；待我另行发消息再跑最终验证。不要提交。
+
+---
+
+仅在 docs/prds/subagent-lifecycle.md、docs/architecture/decisions/0005-subagent-lifecycle.md 的子侧工具段落最小更新已确定的参数契约 agent_send({ id, message, endTurn? })，默认 false/省略时发送方继续，成功且 true 时发送方当前轮次结束，结果保留在历史，可由后续消息重新唤醒，不额外给主会话发完成报告，失败不强制结束。接收方语义不变。不要写尚未经验证的实现细节，不改测试记录、发布状态，不新建文档或任务。不改 workflow 或其它文件，不提交。请保持简短。
+
+---
+
+请实际修改仅本地 .pi/skills/workflow/SKILL.md 和必要时 .pi/skills/workflow/orchestration.md，加入用户新增的主侧复用建议。子 agent 上下文占用超过 20%（严格超过）后开始考虑不再复用，较重的新任务优先新建实例；若后续只剩少量轻量任务仍可复用；若确认不再需要该实例及历史可考虑删除。20% 是建议值，不能写成硬性阈值、自动删除或触发轮询。放在清晰自然位置，简洁中文，避免复述。保持主侧不知同伴工具名及实现。不改其他文件，不提交。
+
+---
+
+请将刚才 SKILL.md 新增的长要点精简为这一句组原文「- 子 agent 的上下文占用超过 20% 时，建议把较重的新任务交给新实例。20% 仅供参考，轻量收尾仍可复用原实例。若已不再需要该实例及其历史，可考虑删除。」删除 orchestration.md 里刚新增的「先看」指针，避免强制额外查询。其他内容保持不变。
+
+---
+
+请用 agent_send 发送给 peer-check 一次消息，务必传 endTurn: true。正文为「请只向主会话回复 PEER_RECEIVED_44，不要给我回信，不做其他操作。」若工具不支持此参数或者发送失败，说明具体错误。
+
+---
+
+请对当前新增 endTurn 行为做独立代码审查。重点核实 .pi/extensions/subagent/peer.ts、runner.ts 真实 Pi 事件流是否保证发送成功才在结果持久化后停止，历史保护、不额外请求/主回报、后续可唤醒，是否误吞并发消息/失败、abort 时机、默认行为，检查 untracked tests 是否有过时/重复/过度实现。不改文件。请简洁返回实际问题（含行号和修复建议）即可。
+
+---
+
+仅从上一轮自己的会话历史中找出你刚才发给 peer-check 的消息中 PEER_RECEIVED_ 后面的数字。请直接向主会话回复 RESUMED_ 后面接该数字。如果无法找出，请回复 NO_HISTORY。不要发同伴消息，不读文件。
+
+---
+
+请在你负责的隔离真实 Pi e2e 测试文件增加一条同批混合错误：一次 agent_send({endTurn:true}) 成功，同批另一个工具失败，确保模型能看到并处理错误，旧 endTurn 不能误伤下一次工具调用。只修改自己的集成测试文件。必要时先确认基线失败并把测试留给 worker 9 最终跑全量即可。请顺便汇报你测试中成功混合批次的确切预期、是否验证没有真实 RPC 自动终止之外的额外模型调用。
+
+---
+
+新增的真实 Pi 测试确认同批失败应保留模型处理机会，在先前改动的两处文档中最小同步这一条规则，明确只有发送成功且本批没有工具失败才适用 endTurn，有失败则留给模型处理，外部停止行为不变。不要新增文档，不要提交。
+
+---
+
+请直接汇总最终实现与已做验证：外部 abort 与主动静默结束如何区分，消息竞争/多工具批次如何处理，哪些外部中止测试已通过，最终严格类型检查/宽检查（如还未跑请用 nvm + pnpm 执行）、剩余局限。确认 peer-send 遗留文件与新增测试是否干净。勿改其他逻辑。请务必直接向我回复。
+
+---
+
+请仅读最新代码中上次提出的两处问题，确认是否解决：runner 外部中止区分，peer 同批失败。全量 387 与真实集成 7 个测试已通过，不必重跑。请两三句给出结论。如无阻塞直接说通过，不要发给同伴。
+
+---
+
+只读任务，用户想「了解一下当前项目区的修改」。请核对 git diff HEAD 与未跟踪的测试，概括 .pi/extensions/subagent 下实际行为变化、触发条件及边界，文档/角色提示与行为是否一致，测试预期覆盖什么。梳理与本地领先 origin/main 的 4 个提交关系，判断发布资产是否涉及。给出可核对文件行号及值得关注的明确问题（若有）。只读，不改文件，不运行测试，不提交，不调用 Entire，不看敏感信息。简明中文回复。
+
+---
+
+用户希望了解当前项目区的修改。请独立做一次只读侦察，先读 docs/current-state.md，再检查当前分支、git 状态、相对 HEAD 的已暂存、未暂存、未跟踪文件。按功能归纳实际改动和用户可见影响，给出数量及少量关键路径，区分本次改动与已有功能。如工作区干净，再简述最近提交。指出明显的未完成事项、验证情况（仅说明看到的证据，勿假定测试已跑）或应留意之处。请精炼回报。不要修改文件、运行测试、读取密钥或提交。
+
+---
+
+用户明确要求现在 commit。请在当前 main 分支直接完成一次本地提交。只 git add 以下已验证的 17 个文件：.pi/agents/{archivist,planner,reviewer,scout,worker}.md、.pi/extensions/subagent/{index,peer,runner}.ts、.pi/skills/workflow/{SKILL,orchestration}.md、docs/architecture/decisions/0005-subagent-lifecycle.md、docs/prds/subagent-lifecycle.md、test/subagent/_rpc/pi-endturn-fixture.mjs、test/subagent/{agent-send-endturn.e2e,peer-endturn-runner,peer-endturn,tool-descriptions}.test.ts。核对 git diff --cached --check 和暂存范围无误后执行 git commit -m 'feat(subagent): 支持发送同伴消息后结束当前轮次，完善异步委派与复用指引'。遵守钩子，不手动创建 Entire 检查点、不 push、不改其它文件。完成后 git status --short --branch 和 git log -1 确认，直接向主会话回报提交哈希、工作区状态和是否有 Entire-Checkpoint。

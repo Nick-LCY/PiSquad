@@ -1,0 +1,42 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "c6bdd7f66b22",
+  "session_id": "01a2c133-4d9e-7680-9fcd-2b8da7448aa7",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-29T09:55:23.906423169Z",
+  "branch": "main",
+  "checkpoints_count": 3,
+  "save_step_count": 3,
+  "files_touched": [
+    "docs/architecture/decisions/0005-subagent-lifecycle.md",
+    "docs/prds/subagent-lifecycle.md"
+  ],
+  "agent": "Pi",
+  "model": "mainmodel",
+  "turn_id": "58ecd0fa5dd9",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 13179,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 98166,
+    "output_tokens": 1581,
+    "api_call_count": 11
+  },
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 3
+  }
+}

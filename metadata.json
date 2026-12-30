@@ -1,0 +1,67 @@
+{
+  "branch": "main",
+  "checkpoint_id": "c6bdd7f66b22",
+  "checkpoints_count": 60,
+  "cli_version": "0.12.2",
+  "files_touched": [
+    "docs/architecture/decisions/0005-subagent-lifecycle.md",
+    "docs/prds/subagent-lifecycle.md",
+    "test/subagent/_rpc/pi-endturn-fixture.mjs",
+    "test/subagent/agent-send-endturn.e2e.test.ts",
+    "test/subagent/peer-endturn-runner.test.ts",
+    "test/subagent/peer-endturn.test.ts",
+    "test/subagent/tool-descriptions.test.ts"
+  ],
+  "redaction": {
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 1,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    },
+    "replacements": 3
+  },
+  "sessions": [
+    {
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "metadata": "/0/metadata.json",
+      "prompt": "/0/prompt.txt",
+      "transcript": "/0/full.jsonl"
+    },
+    {
+      "compact_transcript": "/1/transcript.jsonl",
+      "content_hash": "/1/content_hash.txt",
+      "metadata": "/1/metadata.json",
+      "prompt": "/1/prompt.txt",
+      "transcript": "/1/full.jsonl"
+    },
+    {
+      "compact_transcript": "/2/transcript.jsonl",
+      "content_hash": "/2/content_hash.txt",
+      "metadata": "/2/metadata.json",
+      "prompt": "/2/prompt.txt",
+      "transcript": "/2/full.jsonl"
+    },
+    {
+      "compact_transcript": "/3/transcript.jsonl",
+      "content_hash": "/3/content_hash.txt",
+      "metadata": "/3/metadata.json",
+      "prompt": "/3/prompt.txt",
+      "transcript": "/3/full.jsonl"
+    }
+  ],
+  "strategy": "manual-commit",
+  "token_usage": {
+    "api_call_count": 201,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 21949162,
+    "input_tokens": 447282,
+    "output_tokens": 61297
+  }
+}
