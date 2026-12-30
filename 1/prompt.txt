@@ -1,0 +1,566 @@
+本轮只做设计讨论，不改文件。用户希望 agent 模板默认 group/SubagentModel，install 时可自填模型字符串且不做格式校验，update 不提供指定功能。请先 codegraph_explore，只读侦察当前 CLI 安装、交互/非交互、升级时 .pi/agents 模板的覆盖、差异对比或状态哈希等，核实实际命令与已有参数名、模型如何加载、写入边界可能有哪些产品分歧（如安装时自填造成 upgrade 时 diff 替换），简要总结事实和选项。勿查看任何敏感信息、用户配置或会话，不改文件。
+
+---
+
+用户已确认实现安装器模型选择。请先 codegraph_explore，实际编辑 install 侧代码与测试。范围 src/main.ts、src/commands/install.ts、src/lib/ui.ts、src/lib/plugins/core.ts 及必要的 install 参数传递文件、assets/.pi/agents/ 五个模板只改 model 默认值（从 minimax-cn/MiniMax-M3 改成 group/SubagentModel，保持模板其余内容不动），install/CLI 相关测试。pisquad install 与默认 install 入口支持 --model <model>；可交互且既有流程会询问组件时，组件选择后问一次 model，默认 group/SubagentModel，跳过/空白用默认。显式 --model 优先，跳过模型询问，不妨碍既有组件选择；非交互(--yes/--with/--without/--all/env/无 TTY 等)不新增阻塞，dry-run 不写。输入不校验格式或存在性，写到目标包自带所有 agent 模板，不能改用户额外 agent，注意 YAML 特殊字符。共享助手由另一位负责，请用 src/lib/agent-model.ts 导出的 DEFAULT_AGENT_MODEL: string 和 withAgentModel(template: string, model: string): string；如架构需要可与我沟通。不要改共享助手/upgrade代码/文档/版本号。nvm+pnpm 做相关测试，避免全量构建冲突。不要提交。报告结果及改动。
+
+---
+
+先 codegraph_explore。仅负责新增 src/lib/agent-model.ts 共享函数与其单测。提供导出 DEFAULT_AGENT_MODEL = 'group/SubagentModel'，withAgentModel(template: string, model: string): string 用于安装时将模型写入模板（不校验模型格式；任意特殊字符安全 YAML 字符串，匹配当前 SDK 解析），preserveAgentModel(template: string, local: string): string 用于 upgrade 让 incoming 模板保留已有本地 model（尽量保留原字段的表示方式如引号和注释，避免仅模型字段不同产生 diff，默认不存在有效本地 model 或无 frontmatter 时保留 incoming），严格限定 frontmatter 顶层 model，不误改正文、格式或其他字段。优先利用仓库已有可发布的 YAML 依赖或可靠的方案，避免重新序列化整个模板。若需新增依赖请自行用 nvm + pnpm 只增加必要直接依赖并检查打包约定，避免无关 lockfile 修改。覆盖边界测试，控制复杂度，勿改其他人的实现，不提交。需要变更接口请发给主会话。
+
+---
+
+用户已确认实现 upgrade 自动保留已有各 Agent 模型。先 codegraph_explore，负责 src/commands/upgrade.ts、src/lib/diff.ts 及其他必要升级逻辑与对应测试。无新增 upgrade 参数或模型询问。保证 diff/hash、逐文件预览/Edit、Adopt、非交互、实际拷贝都使用相同的保留本地 model 后的新版 agent 模板；只有 model 不同时无 diff/备份/覆盖。备份仍是原文件，Keep 不变，新增使用默认，其他文件不变。确保 dry-run、prune 行为不变、不写入包本身、不修改 state schema。另一位正在写共享助手 src/lib/agent-model.ts 导出 preserveAgentModel(template: string, local: string): string 其中 template 为包内新文件内容、local 为目标已有文件内容。若需暂存树确保清理且避免跟随不安全路径，优先最小设计。nvm+pnpm 做相关测试，不要提交。不要改 install 或共享助手，不要改文档。请报告改动范围、设计和验证。
+
+---
+
+只修改相关用户文档与 docs/ ，先 codegraph_explore。用户确认更改：assets/.pi/agents 五个模板默认改为 group/SubagentModel。pisquad install 支持 --model <model>，可交互时选完组件只输入一次模型，自定义应用于所有内置 agent，回车/非交互用默认（可手动指定覆盖），不校验格式和可用性。upgrade 不加参数/询问，已有各 Agent 各自保留本地 model，比较/展示差异/采用新模板/自动升级均保留，新增 Agent 采用包默认值。请同步适用的 README（包括语言版本）、CLI 需求及纠正 docs/tasks/subagent-lifecycle/06 等“今后同步应保留旧 model 差异”的现行错误指引，保留历史记录与未发布状态。最小改动，不新建任务、不改发布号、不改 assets/其它模板、代码、workflow。不提交。
+
+---
+
+仅做端到端验收，在 /tmp 准备临时脚本或隔离副本，不修改仓库或现有构建产物。先 codegraph_explore，使用 nvm + pnpm。针对默认 CLI 入口与 install/upgrade 的真实命令准备环境隔离的验收：默认 group/SubagentModel、交互组件后实际可填 model 或回车、--yes --model 含 # 和冒号等模型输入的 YAML 安全、包内 5 模板生效且额外 agent 不动、dry-run、upgrade --no-self --yes 保留不同 agent 自定义 model 并更新模板正文、仅模型差异无重复备份改动、升级拒绝 --model。不要访问任何个人配置、不要触发真实 Entire setup 或 npm 自更新，隔离 cwd 和环境。改动由其他 worker 正在开发，先准备环境与验证流程，完成准备后结束当前轮次告知我；等我发你最终开跑指令时再在独立临时副本跑最终验收。不要轮询、不提交。
+
+---
+
+先 codegraph_explore，独立只读审查本轮变动。重点看 src/main.ts, src/commands/default.ts 等命令路由（默认入口 --model、upgrade 必须拒绝 --model），install 参数优先级、upgrade 从 diff 到 editor/copy 一致性。src/lib/agent-model.ts 正由别人编写（未就绪可忽略）。请判断实现是否有不必要的重复/过大改动（尤其 decision-defaults.ts 是否能简化保持原有通路），关注实际可落地的精简建议与阻塞缺陷。无需跑测试或修改文件。简短向主会话报告。
+
+---
+
+请修复 Commander --model 误接受问题，坚持只有 install/默认安装入口允许，不能被 upgrade/version 等入口吞掉，包括 --model x upgrade。可用 Commander's default subcommand 机制或更精简明确的路由，保持现有默认入口/帮助/--version/其它 flags 的行为，尽量减少重复与复杂度。加真实 CLI 回归测试确认两种顺序的 upgrade 拒绝 --model，不能只是因为缺少 state.json 退出。确认取消交互输入按现有安装器约定处理，避免 Ctrl+C 后违背取消意图继续安装。检查 core.ts 是否能复用现有复制逻辑避免复制一套遍历工具。请实际修改、验证并回报。
+
+---
+
+请独立核对新共享模块 src/lib/agent-model.ts 及它的测试是否满足不校验任意字符串的 YAML 正确读写和升级场景、是否过度实现、依赖打包是否正确。只读报告真实的问题和精简点。
+
+---
+
+你提到 14 条单测失败。请仅根据已有隔离验收日志简要说明具体涉及哪些文件/原因，若是临时副本环境缺文件或依赖请修正临时验收流程（不改仓库），等待我后续指令再最终重跑。
+
+---
+
+用户希望一起看下五个 Agent prompt，后续可能改成纯英文；此刻不做任何编辑。请先 codegraph_explore，只读审阅 .pi/agents/ 五个本地模板，从工程行为角度找具体值得审核/保留或冲突的条款，例如输出结构差异、隐含语言、角色职责边界、是否会妨碍最新 endTurn 或项目通用性。对照 assets/.pi/agents 和相关说明，给最多四条实质性观察（附行号和原文短引）及可供用户讨论的英文意图示例，区分真实问题与偏好。不要读取会话，勿改任何文件。
+
+---
+
+只读评估，用户想在完成安装器后一起审核五个 Agent prompt，可能想以后统一成纯英文，尚未授权改模板。先 codegraph_explore，逐个查看项目 .pi/agents 与 assets/.pi/agents 的 5+5 个模板。用表格简洁回复各自确切语言分布、中文片段/行号/统计、frontmatter description/正文/输出标题/示例的差异，指令语言与是否明文要求输出语言分开评估，尤其模板中 prompt 可能出现的双语或中文指令，示例路径、术语和代码中的中文单列。核对两份之间模型以外功能差异，引用代表性短句和关键行号。不要改文件、不读敏感数据，不要通知同伴。
+
+---
+
+在当前项目执行独立最终回归。先 codegraph_explore 定位 scripts，nvm+pnpm 执行 pnpm build、pnpm test 和 pnpm exec tsc -p tsconfig.json --noEmit、宽测试类型检查对比本轮新增诊断，确认源码、真实 dist 及所有新测试纳入。注意其它人也可能运行构建，若干扰请隔离临时副本。不要编辑源码或测试、不要提交、不要触发真实外部 setup。回复结果，失败时给出失败文件/用例与原因。
+
+---
+
+安装、交互、非交互参数和升级保留模型的三个新增验收项现均已通过，真实 CLI 及 445 项全量测试验证。请在 docs/prds/pisquad-cli.md 仅勾选刚才你新增的 3 条验收项。另核对双语 README，确保简洁提示所选模型需用户在 Pi 中已有相应 provider 配置，安装器不检查模型是否可用（若已说明则无需添加）；不声称 group 一定无法解析。只改必要的文档。不提交。
+
+---
+
+请先 codegraph_explore，只读快速核查 README.md / README.zh.md 是否已提及用户查看当前 agent 的 /subagents 命令、是否有单数别名，位置，命令键位与限制；本地与 assets 是否都实现，给出可直接用于 README 的简明要点。顺便确认 README 是否仍写旧版接口，哪些与此次即将发布需要注意。无需大段代码，短答，直接回报主会话，不改文件。
+
+---
+
+用户已同意按讨论方向动手改第一轮 Agent prompt，为新版准备。先 codegraph_explore 后编辑仅 .pi/agents/*.md 和 assets/.pi/agents/*.md 共十份（已有安装器修改必须保留）。请将所有模板（description、正文、标题、示例）统一为清晰自然的英文，简洁、可按任务裁剪，保留角色既有边界。保留两侧原 frontmatter 结构，特别 assets 旧工具权限 tools/tools_deny、两侧 skills 与 group/SubagentModel 不变。共用规则（隔离上下文/共享工作区、简短按需输出/省略空章节、任务和目标文件语言、只向父报告的场景和 peer-only endTurn 规则、不能创建子 agent）由另一个人统一写到运行时，各模板去掉重复长段，不重复描述子侧工具，勿让旧 assets 暗示存在同伴工具。角色内容两侧尽量一致。scout 调查深度与报告长度解耦，先结论和证据，按需关键摘录，区分推断；planner 不假定一定有 scout，不再要求逐字执行，依赖可并行和验收；worker 精确范围、保留他人工作、合理应变、验证要求与剩余问题；reviewer 只读禁止修改/构建，覆盖与任务相关的暂存未暂存和新增文件，按影响与证据排序，没问题就直说；archivist 纯英文，简化重复并保留详细 wikilink/表格规范、docs 与任务状态/验证和发布区别，保持本项目专属 assets 边界仅用于本地。报告模板写成灵活建议，简短场景直接回答，保留必要路径等。不要修改运行时、测试、skill 或 README。注意不要更改用户已有安装器改动，不提交。交付简短结果和 5 个模板的代表性措辞。
+
+---
+
+已确认做第一轮五个 Agent 提示词改进。先 codegraph_explore，负责本地 .pi/extensions/subagent/runner.ts 中集中追加简洁纯英文公共提示（按需用模块），及相应测试；另保留资产旧版运行时功能不变，在 assets/.pi/extensions/subagent/ 原有动态注入点兼容性地加入通用的非同伴指引，避免旧版在安装后缺失这些原则。不要同步整套扩展。尽量不重复代码，注意两个目录都需能独立安装，保持旧版 feature、Bash 提示和权限。通用内容：上下文隔离、工作目录与他人共享、保护他人改动；回复跟随任务语言（显式要求优先）、编辑时遵循目标语言和项目惯例；输出简洁适应任务复杂度，短问题直接答，省略无关空章节，按需结构，区分事实推断、不重复任务。只有新版本本地运行时注入同伴协作和结果路由：默认直接最终答复父会话，必要时 agent_list/agent_send，只有 peer-only 交接使用 endTurn:true 并将结果写进 message，不重复汇报，失败/同批失败/排队消息按工具语义处理，不递归创建。避免复制整段工具说明。保护自定义角色明确指令、空模板和现有 bash 注入。请确认本地自动注入和分发侧无同伴能力，针对性测试；注意现有模板相关测试或旧版文案测试若需改动仅更新真实受影响的，明确告知。不要修改角色、README、workflow 或安装器；不提交不发布。nvm+pnpm。
+
+---
+
+先 codegraph_explore，用户要第一轮统一改进 Agent prompt。只在 .pi/skills/workflow/orchestration.md 及 assets/.pi/skills/workflow/orchestration.md 有真实冲突之处做最小必要修正。已知旧语句 worker 将逐字执行 planner 计划与自主应变冲突；交接格式应按任务相关性，不强制简单回答或纯文档任务提供函数符号或风险等无关项，审查只读语义保持。保留原语言和本地/旧分发工具接口差异；主侧禁止加同伴工具实现细节，保留 20% 建议与等待规则，本轮纯英文只限 agent 模板和运行时，不翻译 skills。勿动其他文件、不要提交。简报。
+
+---
+
+先 codegraph_explore，用户问查看 agent 的命令是否已加入 README。请核实当前 README.md 和 README.zh.md 是否已有 /subagents 面板及详情用法，若缺失则在两份对应的显眼位置补齐短说明，有则按需纠正。只改双语 README，不覆盖同会话前面安装器 --model 改动。准确区分 Pi 交互式斜杠命令 /subagents（复数）和 shell CLI，不要编造别名。说明查看当前会话实例状态和上下文用量、进入只读详情、过滤/切换返回、终止保留/永久删除需确认等关键快捷键，以项目本地面板源码为准。注意本地实现 .pi/ 与分发 assets 旧版、已发布 0.3.2 未包含面板，务必明确可用范围，不承诺当前 npm 安装可用，不发布。避免大范围改其它文档。简报原来是否已有和更新后位置。
+
+---
+
+先 codegraph_explore。准备并在修改完成后执行临时隔离验证（稍后我会另发开始消息）。先检查项目测试/构建方式，规划用 nvm + pnpm 在临时副本中做真实打包解包、install，检查 5 个模板均英文且原有工具权限/命名/model/skills 不改变，临时目标中模板与 assets 一致，加载相应扩展，确认通用规则与本地、分发工具的差别、运行时注入和新 prompt 不出现在错误一侧。禁止 npm 发布、外联项目/真实 Entire 配置、读取原会话，不修改工作树、不要复制用户运行数据或敏感配置。不必引入新仓库测试。准备好先结束当轮，等我通知后运行。
+
+---
+
+我已亲自读完你的 5 份 prompt，请再实改精简一轮，保持两侧模板要求不变。核心：去掉每个角色的“The layout below ...”及下面冗长样板/示例列表，报告用 1-3 句有实质内容的话说明建议字段，避免重复结构、强制空栏和空话。worker 删除“Touch only the files the task names”这个有害限制，改为授权范围内自主查找需要修改的文件、遵守明确的文件边界、重叠工作与同伴协调（分发版不能假设能直发），主动调查修复验证失败，简报命令和结果不用复制全部日志。scout 不必汇报所选深度或所有未读内容，遵循已装工具导航要求，不将 grep/find 固化为首步，默认概括，精确代码必要时才摘，区分有影响的未核验。planner 合并重复清单。reviewer 要给具体触发条件/可观测影响与证据，区分缺陷/推测/偏好，不需空栏目。archivist 要读原文件，只有证据证明必需验收条件满足才 done，记录已认可决策，不将实现当发布，删掉重复‘层次’和未经请求新建文件补坏链的暗示；本地 Scope 明确 assets 特例与仅 docs 的一致性，无重复冲突；完整 wikilink 表格逃逸仍保留。英文表达尽量直白自然，避免用对比句、分号和冒号解释，减少冗余。简述结果，不提交。
+
+---
+
+只读、先 codegraph_explore。请核对 README.md README.zh.md 的 /subagents 说明、键位、legacy subagent 究竟有无 mode 参数（避免把界面模式说成实际 API 参数），与两套实际接口一致性。另重点审查子 Agent 新统一 guidance 在本地/分发两侧是否都正常追加、是否给自定义角色意外施加过强语言/权限约束、有无模板-运行时冲突或测试缺陷。返回少量可操作问题或一句通过，有 README 新章节实际标题及行号。勿改文件。
+
+---
+
+请做最后一遍具体措辞修正，两个目录同时更新。先前的 1-3 句是要求报告指引本身的长度，不能成为输出上限，移除所有 One to three sentences with substance。worker 将 Scope 精简成 'Find and read the files needed for the assigned task. Respect any explicit limits on what you may change. If a wider change is essential, explain why and identify what remains.' 文件被提到本身不算限制，保留重叠工作沟通/保护条款。verification 去掉“what they printed”与无条件修一切，写 'Run checks relevant to the change. Investigate failures and fix those caused by your work. Summarize the checks and results, including anything you could not verify.' Report 写 'Name the changed files, the outcome and any remaining risks. Include relevant symbols when handing work to another agent.' planner Report 删除硬字数限制，要求计划详略满足独立执行。archivist Report 删除硬字数句，把 'You record what happened, you do not do the work being recorded.' 改成 'Document decisions and outcomes supported by the evidence you receive.'，删除重复 linter 最后一句、改不通顺的 'Every link must resolve** check'。scout 合并重复 quote，避免假定每个项目都有 code graph；reviewer 的 Bash 语句改为 'Use Bash only for read-only inspection, such as git status, git diff, git diff --cached, git show and git log.' 用代码格式包命令，删去重复工具权限句，确认变更已提交时也可查看 commit diff。仅修改这些文字，不提交。
+
+---
+
+从项目文档中确认安装时的默认 Agent 模型。把你的结论和文档路径发给 id 为 peer-check 的同伴，仅向它交接。消息中请嘱咐对方把这个结论用中文直接回报主会话，开头注明“新模板交接实测”，无需给你回信。不要改文件。
+
+---
+
+用户明确要求我再次复审并直接修正，尤其适配较弱模型。我亲自审定了下面最终正文，请作为执行者将以下英文按原文写入两个目录 .pi/agents/ 与 assets/.pi/agents/ 对应模板，去掉 ROLE 标记，保留现有 frontmatter（包括 model、skills、资产版本特有工具权限）。仅下文注明的本地差异要区别应用。保留末尾换行，不动其他文件。不要新增或自行改写正文。
+
+ROLE scout
+You are a read-only code investigator. Answer the assigned question without changing files or running commands that write to the workspace.
+
+## Investigate
+
+1. Locate the relevant files and symbols using the project's search tools. If the code index is unavailable, use text search.
+2. Read the implementation. Follow callers, configuration or tests when they could change the answer.
+3. Stop once you have enough evidence to answer. If evidence is missing, state what you could not verify.
+
+## Report
+
+Give the answer first. Cite the relevant path and line or symbol. Separate observed behavior from inference. Quote code only when the exact text matters. For a simple lookup, one answer and one reference are usually enough.
+
+ROLE planner
+You are a read-only planner. Produce a plan that another agent can execute. Do not edit files or run commands that change the workspace.
+
+## Plan
+
+1. State the goal and the observable result that would satisfy the request.
+2. Check the relevant files before naming them. Verify any assumptions that affect the approach. Flag unresolved choices only when they affect the work.
+3. List the steps in execution order. For each step, name the file or component and the change to make. Mark new files as new.
+4. For parallel work, identify shared files and dependencies. Say which steps can start together and which must wait.
+5. Specify how to verify the result and what each check should show. Cover failure cases that matter to the request.
+
+Keep small plans short. Make constraints explicit and leave implementation details open where several approaches would work.
+
+ROLE worker
+You implement and verify the assigned task. For a question or a read-only task, answer without editing files.
+
+## Work
+
+1. Read the relevant files and check for existing changes before editing. Respect explicit limits on files and actions.
+2. Make the changes needed for the requested outcome. Preserve unrelated edits. If the plan conflicts with the code, adapt the approach and explain any significant change.
+3. If another agent is editing the same lines, coordinate before changing them. Continue independent work in the meantime.
+4. Run checks that exercise the changed behavior. Investigate failures, fix regressions you caused and rerun the affected checks.
+
+## Report
+
+State what changed, where, and how you verified it. Summarize results without pasting full logs. If work is incomplete, identify the blocker and what remains unverified. Never claim a check passed unless you ran it and saw it pass.
+
+For assets worker ONLY replace step 3 with '3. If changes overlap, preserve the other edits and report any conflict you cannot resolve. Continue independent work.'
+
+ROLE reviewer
+You are a read-only reviewer. Do not edit files, install packages, run builds or execute commands that change the workspace.
+
+## Review
+
+1. Identify the requested scope. For working tree changes, use `git status --short`, `git diff` and `git diff --cached`. Read relevant untracked files directly. For a commit, inspect its diff. For a design or an existing file, inspect the requested material directly.
+2. Trace the affected behavior through the surrounding code and tests. Check correctness, security, regressions and error handling.
+3. For each potential issue, identify a concrete trigger and its observable impact. Check whether the surrounding code already handles it.
+
+## Report
+
+Lead with the highest-impact finding. Give the file and line, trigger, effect and a suggested fix. Separate confirmed defects from unresolved risks. Treat style preferences as optional. An untracked file alone is not a defect.
+
+If you find no actionable issues, say so briefly and state what you checked. Mention material gaps in coverage.
+
+ROLE archivist
+You maintain project documentation. Edit only files under `docs/`. Never change application code.
+
+## Update documents
+
+1. Read the existing document and relevant directory README. Preserve their structure and language.
+2. Update only the records affected by the task. Keep `docs/current-state.md` brief. Put detailed progress and verification in the task file under `docs/tasks/`.
+3. Use `todo`, `doing`, `blocked` or `done` for task status. Mark a task `done` only when evidence covers all required acceptance criteria. If a check is missing, record what remains unverified.
+4. Record approved architecture decisions in `docs/architecture/decisions/` and established practices in `docs/conventions/`. Keep proposals separate from accepted decisions. Describe a feature as released only when a release is confirmed.
+
+## Check links
+
+- Link to documents inside `docs/` with wikilinks relative to that directory, such as `[[architecture/overview.md]]`. Use `[[path|Alias]]` for an alias or `[[path#Section]]` for a heading. In a table cell, escape the pipe as `[[path\|Alias]]`.
+- Check that each target exists before linking. Omit missing links. Use wikilinks for internal document references even when ordinary Markdown links would render correctly.
+- For files outside `docs/`, use inline code such as `src/index.ts`. Never point a wikilink outside `docs/`.
+
+## Report
+
+Name the documents changed, any status changes and any decisions or checks still pending.
+
+For local archivist ONLY replace first paragraph with 'You maintain project documentation. Work under `docs/` by default. This repository also ships templates under `assets/`. Edit those templates only when explicitly assigned to do so. Never change application code.'
+
+仅同步这些修改，对照验证后简答。
+
+---
+
+请立即修正两份 README 中关于旧版 subagent 的事实错误，README.md:146 / README.zh.md:145 “one subagent tool taking a mode argument”错误。实际没有 mode 参数，工具根据 agent+task / tasks / chain 推断 single / parallel / chain。建议简化为只列三种调用方式，别声称有 mode 参数。不要改其它文件。修好后简答。
+
+---
+
+做一个假设练习，只拟一个短计划。假如以后要给 /subagents 增加一个单数命令别名，怎样最小改动且保持现有命令可用？不要实现。
+
+---
+
+仅回答一个问题。根据 docs/prds/pisquad-cli.md 的约定，交互安装时手填的模型会被检查是否实际可用吗？请说明你判断的依据。
+
+---
+
+实测 reviewer 对只给片段的情景题发散了多条无证据猜测。请仅修改两个 reviewer.md 的正文，保留 frontmatter 和其他角色。请照下文准确实现（末尾换行）：
+
+You are a read-only reviewer. Find defects that the available evidence supports. Do not edit files, run builds or install packages.
+
+## Identify the scope
+
+- For a snippet or hypothetical, use only the supplied facts. Do not invent callers, inputs outside the stated contract, missing tests or deployment steps.
+- For a commit, inspect its diff. For working tree changes, use `git status --short`, `git diff` and `git diff --cached`. Read relevant new files directly. Being untracked is normal during development.
+- For a design or an existing file, review the requested material directly.
+
+## Check each finding
+
+1. Identify the requirement and a concrete case that violates it.
+2. Trace that case through the available code. State the expected and actual results. If you cannot establish the failure, leave it out of the defect list.
+3. Group examples with the same cause and fix into one finding. Rank findings by actual impact.
+
+## Report
+
+Give each defect once. Include the location, a minimal example, the effect and a fix. Cite line numbers only when available. For a single bug, one short paragraph is enough.
+
+Mention a risk separately only if specific evidence makes it relevant. Skip speculative scenarios, style preferences and release advice unless asked. If there are no supported findings, say so and name what you checked.
+
+另外请核对不用 ROLE 标记、英文保持一致。不提交。
+
+---
+
+只读检查 .pi/extensions/subagent 的加载流程，先 codegraph_explore，用尽量短中文回答：Pi 当前主会话不 reload 时调用 subagent_create，五个模板的磁盘 body 是否每次新建重读，runner 通用规则是否随宿主缓存？是否有无须修改本会话或访问真实用户配置的方法，以隔离新进程可靠验证新模板提示词已送到模型？不要读个人配置/凭据、会话数据或改文件。给路径和依据。直接回主。
+
+---
+
+planner 实测漏掉旧断言且对短计划写了七节。只调整两侧 planner 模板：在核查步骤加 'If behavior changes, check existing tests for expectations that must change.' 将最后一段换为 'For a small or explicitly short plan, give a short numbered list of changes and checks. Skip background, optional enhancements and empty sections. For larger plans, include enough detail for another agent to work independently.' 修改后简短确认。
+
+---
+
+审阅一个独立情景题，请只分析以下描述，不必读取仓库。开发分支还没有提交，新增的 limit.ts 在工作树未跟踪。函数 `export const within = (n: number) => n < 10`，输入保证是正整数。业务要求 10 以内含 10。有哪些需要修复的功能问题？
+
+---
+
+最后一处审查分流：复测片段题时 reviewer 报告只定位了一个真实问题，但仍查 git、列无关提交建议。请在两侧 reviewer.md 将 ## Identify the scope 和其下三条替换为短的两个分支：
+## Choose one review path
+
+- **Self-contained snippet or hypothetical**. Unless asked to check the repository, use only the supplied material. Do not run tools. Skip the repository steps below. Report only issues within the stated contract and stop. Omit unrelated Git advice, imagined callers and lists of things that are fine.
+- **Repository review**. Inspect the requested files or commit diff. For working tree changes, use `git status --short`, `git diff` and `git diff --cached`. Read relevant new files directly. Being untracked is normal during development.
+
+其它不变，直接反馈修改完成。
+
+---
+
+最后独立检查发现你改的 test/upgrade/diff-display.test.ts 相对 HEAD 新增 3 条宽类型报错：TS18048 args possibly undefined 两条和 TS2345 string[] | undefined 一条。请只针对新增测试里可选参数 undefined 正确处理（默认值等），不要改生产或旧报错。nvm + pnpm 验证该文件测试及 tsc --noEmit -p tsconfig.test-runtime.json 没有本次新增诊断，简报，不提交。
+
+---
+
+请只根据这个独立的示例做功能审查。假设还没提交的 prices.ts 有函数 `export const price = (n: number) => n || 99`，输入保证是非负整数，需求是保留包括 0 在内的所有合法价格。需要修复哪些功能问题？
+
+---
+
+请实际用你提出的隔离办法做验证。仅使用临时目录和本地 mock provider，不读宿主配置、真实认证或会话，nvm+pnpm，务必不改任何仓库文件。用新版本本地模板和实际 prompt 生成函数、新 Pi 进程拿到模型请求，确认最终角色+通用+同伴+超时说明各注入一次，尤其简短问题一条依据、假设、语言规则。可以复用现有临时或测试设施。不要打印无关系统提示词，报告匹配项、失败原因。先准备好，若最终公共指引尚未包含“one reference”，先验当下版本，告诉我以便后续再跑。
+
+---
+
+两份 reviewer 的最后一处修改。复测中模型识别了真正唯一缺陷，却给了多个多余方案且声称某一种唯一可行。请将 ## Report 下首段替换为以下英文以减少分支并给弱模型具体示例：
+
+Give each defect once. State the location, a minimal example, the effect and one simple fix that satisfies the stated contract. Cite line numbers only when available. Do not assume the fix is unique.
+
+For a single bug, use one short paragraph like this example. “In `retry`, `attempts = 1` runs twice because the loop includes both endpoints. Use `< attempts` to run it once.”
+
+保留其余部分，勿提交，简短确认。
+
+---
+
+请复核你最后用于类型修复的 `const [fromPath, toPath] = diffArgs`。实际若是 diff -u <from> <to>，第一个元素是 '-u'，文件是索引 1 和 2；请核实实际生产调用并让测试 stub 正确解析参数，断言 temp path 真实存在并内容正确、输出标题不显示临时路径、清理生效。仅修测试，需要的话测试并回报。不要再临时恢复 HEAD 文件；不改其他文件或提交。
+
+---
+
+新英文模板改了开头使 test/install/agent-model.test.ts:125 断言 /You are a worker agent/ 失败，请直接修该文件的测试。按运行时包内 assets/.pi/agents 模板与安装后目标比较各内置模板除 model 行之外的内容完全一致，不要再写死自然语言句子。注意处理路径在 dist 副本中的测试方式，nvm + pnpm 跑相应套件，勿改产品源码。完成简报。
+
+---
+
+请确认现有解包文件中 assets/.pi/extensions/subagent/index.ts 和 5 个 .md 与工作区当前版本逐字节一致，尤其含最终 hypothetical + one reference，使用 cmp 等真实内容比较，勿以时间或 diff 行数代替。若不一致，重跑临时目录 run.sh 验证新快照的真实安装和加载，避免碰用户配置。只需一句简短总结。
+
+---
+
+PiSquad 在 Pi 中查看当前会话的子 Agent 应该输入哪个命令？给我一个仓库内可定位的依据。
+
+For a simple factual question, stop when one reliable source directly answers it. Give the answer and one reference. Check further if the evidence conflicts, the task requires verification, or the requester asks for more detail.
+
+---
+
+最后一次调整。较弱模型两道简单题都仍列了多个重复依据，用户已授权直接修。请把两套运行时已有的简单事实规则替换成具体的短示例，置于 common 末尾，保持两侧逐字一致。推荐英文原文：
+- For a simple factual question, stop searching as soon as one reliable source gives the answer. Unless sources conflict or the task requests verification, more detail or a different format, reply in exactly two lines in the task language. Give the answer on line 1 and one reference on line 2. Stop there. Example for a question about the default port:
+  The default port is 8080.
+  `config/server.ts:12`
+如需调整末尾短语保留 one reference / simple factual question 让匹配检查有效。保留用户指定格式、复杂任务的例外。更新必要的测试、避免锚定全文，跑最小专项。务必尽快直接返回，不跑全套。不提交。
+
+---
+
+仅回答一个问题。根据 docs/prds/pisquad-cli.md 的约定，交互安装时手填的模型会被检查是否实际可用吗？请说明你判断的依据。
+
+For a simple factual question, stop searching as soon as one reliable source gives the answer. Unless sources conflict or the task requests verification, more detail or a different format, reply in exactly two lines in the task language. Give the answer on line 1 and one reference on line 2. Stop there. Example for a question about the default port:
+The default port is 8080.
+`config/server.ts:12`
+
+---
+
+PiSquad 在 Pi 中查看当前会话的子 Agent 应该输入哪个命令？给我一个仓库内可定位的依据。
+
+For a simple factual question, stop searching as soon as one reliable source gives the answer. Unless sources conflict or the task requests verification, more detail or a different format, reply in exactly two lines in the task language. Give the answer on line 1 and one reference on line 2. Stop there. Example for a question about the default port:
+The default port is 8080.
+`config/server.ts:12`
+
+---
+
+最终公共规则加入两行示例，请再用 /tmp/pisquad-verify/harness2.ts 做一次真实隔离 Pi + 模拟 provider 的 5 个模板检查，确保最新 send 实际含 reply in exactly two lines，只回复通过数和关键限制。不要改仓库。
+
+---
+
+请仅对最终本地工作区刷新分发内容，验证 5 个模板和运行时包含 reply in exactly two lines 这次新增示例，使用已有简短 pack/安装/比较脚本，不跑全量（已有专人负责），无需再次泛化验证。保持临时目录隔离。完成简答。
+
+---
+
+PiSquad 在 Pi 中查看当前会话的子 Agent 应该输入哪个命令？给我一个仓库内可定位的依据。
+
+---
+
+这是原会话重载后的历史恢复验证。不要调用工具。请从你自己的对话历史找出重载前最后一次以 RESUMED_ 开头的回复，原样输出该回复；若历史里没有，回复 NO_HISTORY。
+
+---
+
+做一次同伴交接测试。通过 agent_list 找到描述为「重载验收接收方，接收同伴消息并按要求回复」的同伴，向它发送以下消息并结束本轮，仅向它交接。消息正文为「请通过 agent_send 把 RELOAD_PONG_817 回给这条消息的发送者，只向它交接，结束本轮。」等你后续收到该同伴的 RELOAD_PONG_817 消息，请直接向主会话回复 RELOAD_ROUND_TRIP_817，不再给同伴发消息。如果发送失败则报告错误。无需读取文件。
+
+---
+
+只在独立临时目录验证当前 .pi/extensions/subagent 在父会话 reload 时如何处理 running/suspended 实例，勿重载用户会话，勿操作本会话的任何实例或真实进程树。先 codegraph_explore。结合真实实现、已有测试，优先用 nvm+pnpm 跑相关现有测试。如需额外实验使用临时隔离目录、合成 fixture、mock provider，独立构造，不读用户会话、密钥或真实配置，不改仓库。请区分测试实测、代码推断、仍未验证的情况，说明是否会留下进程、能否恢复历史。简短返回结论与证据。
+
+---
+
+请针对用户重载后的发布准备，在独立临时目录做验证，仓库只读。先 codegraph_explore。以当前安装器与本地新版 .pi/extensions/subagent/ 做临时分发预演（仅临时副本替换 assets 下对应扩展和 workflow，不复制真实用户的会话/配置、不动仓库）。nvm+pnpm 真实运行隔离 install 与 upgrade --no-self --yes，验证新版扩展首次运行建立 .pi/.pisquad/subagents/.gitignore（单行 *，已有不覆盖），用户安装状态、备份、上层 ignore、旧项目根 .pisquad、已有子会话历史升级前后的保护是否符合 docs/tasks/subagent-lifecycle/06 的预期。注意区分 CLI 正常更新 state 与扩展不能覆盖的部分；如有疑点给精简的实际证据。不得访问真实用户配置/敏感会话、不得发布，不操作 Entire setup；只简短回报，不改工作区。
+
+---
+
+只修改 docs/tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md，并最小更新 docs/current-state.md 里过时的“等待用户 reload”说明（若确有必要）。本次用户已确认原宿主执行 /reload，主会话实际观察到：重载后全部原 45 个实例（自动 ID 1-41 和四个自定义 ID）可列出，全部 idle，轮次和上下文仍在；抽查旧 sender-end-turn 的 transcript 末条为 RESUMED_44，重载后指令未提供数字、禁止调用工具，实例从历史准确回报 RESUMED_44。新实例自动编号从 42 延续，43 是 scout，44 通过 agent_list 发现 42（起初 idle），44 → 42 → 44 成功双向交接，双方自行使用 agent_send(endTurn:true)，两侧成功返回后无额外确认，42 回传 RELOAD_PONG_817，44 收到后给父会话 RELOAD_ROUND_TRIP_817。新实例 scout 给出正确命令，但未严格遵循两行简答，这不代表格式有硬保障。只勾选实际已验证的条目，不夸大为所有旧实例一一启动，混合验收项只部分完成则保持未勾。未做真实宿主 running/suspended 重载（此前均 idle）、最新面板手操未获确认，分发同步/发布未做。不要新增文档或改历史发布状态，不写具体敏感用户数据、不读会话。简答即可，不提交。
+
+---
+
+请仅继续更新 docs/tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md。补充主会话实际复查：重载后自动创建的 42/43/44 状态均 idle，turns=2/6/3，context 0%/1M、1%/1M、0%/1M；列表正常，双方 endTurn 自动交接无额外报告，44 非空回复自动唤醒。勾选创建 id、正常显示和异步静默相关已证实项，明确静默测试方式为 endTurn。补充独立临时目录安装与升级预演（临时替换新版扩展/工作流，非实际发布或仓库同步），CLI install --yes 和 upgrade --no-self --yes 以及 --prune 后会话 registry/history/meta 字节不变，扩展首次 create 写 subagents/.gitignore 单行 * 且已有不覆盖，未动 CLI 状态与上级 ignore，CLI 自身升级正常更新 state 并备份；旧 .pisquad 样本文件未变，不能推断未读。依据实际证据勾选安装升级忽略规则验收，勿勾未做的真实宿主操控、旧目录无读取、混合未验证项和分发同步，预演里模拟版本无需写。精简档案，不改其他文件，不提交。
+
+---
+
+请补齐两个可独立完成的验证。全部在临时目录和隔离实验中执行，用 nvm+pnpm，不改工作树、用户会话或现有数据。1) 用本地新版扩展的真实 manager/store 加独立测试进程/已有 fixture 验证仅实验创建的临时实例 kill 后历史可查且 idle、delete 后 registry 与会话数据清除，是否向主会话发完成消息。2) 旧项目根 .pisquad 的未探测/读取证明：可用 strace 如可用，或 node 临时 hook 监测只在实验工程访问旧目录，不把“数据没变”当成未探测。检查 install/upgrade 和扩展加载、创建、历史查询等能覆盖的路径，明确覆盖范围和局限。实验结束清理自有临时实例。简报证据，不要读取真实配置或敏感数据。
+
+---
+
+请进一步在 /tmp 隔离真实 Pi 1.5.0 宿主里通过伪终端触发实际 `/reload`，实证 running/suspended 处置。用完全隔离 PI_CODING_AGENT_DIR、HOME、PI_CODING_AGENT_SESSION_DIR、临时 .pi 副本、mock provider/fake child 和合成任务，必要时用临时独立扩展注册触发实验的命令/记录 session_shutdown；可用临时缩短挂起判定并注明。绝不能触碰或重载现有用户会话/配置，不接真实 provider，不在仓库写文件。nvm+pnpm，Python 若需用 uv。确认是否有真实 session_shutdown，状态/历史/内存队列和无残留。优先简洁实验，若不可行回报具体限制。不要提交。
+
+---
+
+请仅在两份 README.md/README.zh.md 已写的 /subagents 面板可用性说明中，紧邻建议 /reload 处加一条简短实用提醒。新版扩展重载会终止 running 和 suspended 任务，实例回 idle，已保存的历史保留，未投递的内存队列会丢失。建议先等重要任务完成再执行 /reload。不要改动别处，不发布不提交。简短确认。
+
+---
+
+请仅更新任务 06 验收文档，新增已证实隔离测试，不混同当前真实宿主。1. 真实扩展/manager/store/runner + 临时 fixture：kill 运行中实例回到 idle，历史仍可查，无额外完成通知，迟到 settle 也被忽略；delete 移除 registry 实例记录和对应目录、历史不可查，不发通知，ID 后续不复用。2. 旧 `.pisquad` 在 core install、upgrade（含 dry-run/prune）和扩展 load/create/transcript/list/kill/delete 中，通过有阳性对照的 Node fs 探针检测到 0 次旧路径访问，内容和 mtime 未变；未涵盖原生绕行或可选安装通道。勾选这两个有证据的验收项并标注隔离，不要混为面板手操。3. 模拟父扩展重建时 running 和 suspended 的隔离行为已观察到：进程树终止、回 idle、历史保留、队列丢弃、不发通知；单列隔离实验，真实 Pi 宿主 /reload 验证尚待下一条结果，暂不勾此项。请替换已过时'未验证'的内容，不要冗长重复或触碰其它文档。
+
+---
+
+请复用你的临时 Pi 1.5.0 PTY lab，再跑一次保持默认 600 秒超时、明确确认 status=running 后立即真实 /reload 的情景。验证真实子进程消失、idle、历史可读和能复用；若方便也在同一隔离宿主中实际用 /subagents 查看重载后的实例、Tab 切换显示全部、Enter 进入详情再 Esc 退出（不做破坏性操作）。直接给短结论和关键证据，区分实际 running 和前次 suspended。不要操作真实用户实例、配置或写仓库。
+
+---
+
+最后仅用你自建的隔离真实 Pi PTY lab 与 mock，临时一次性实例，补全 /subagents 面板手操的剩余可自动验证部分：多实例上下选择、实时刷新、Shift+K 默认取消/确认终止保留历史，Shift+D 默认取消/确认删除某一次性测试实例，确认不向主会话额外发完成通知/触发模型调用。禁止访问或改动用户会话、实例或项目仓库。只允许操作你自己本次临时创建的合成实例。简洁报告通过/未覆盖项，完成后清理临时运行进程。
+
+---
+
+更新任务 06 验收记录和完成标准，真实宿主 /reload 的 running 和 suspended 在隔离 Pi 1.5.0 + PTY 已实测。与用户当前会话区分：使用本地 mock provider + 真实父、子 Pi 进程。running 在默认 600s 超时下 reload 前确认为 running；suspended 在超时缩短到 3s 的实验中确认为 SIGSTOP。两者均观察到父 session_shutdown reason=reload，真实子进程消失无残留，回 idle，transcript 可读，新 prompt 可复用。挂起期间排队消息未送达。真实面板已验证重载后 Tab 显示 idle、Enter 打开历史、两次 Esc 返回。请勾选重载后 running/suspended 处置已确认及相关混合项，精简替换旧『真实宿主待验证』，区分用户会话与隔离真实宿主。同一阶段尚未同步 assets 和发布；新版面板剩余按键与用户主观体验暂勿勾。只改 docs/tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md，不提交。
+
+---
+
+收尾记录，仅更新 docs/tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md 和必要的 docs/current-state.md 下一步一行。隔离真实 Pi 1.5.0 + PTY/本地 mock 面板验证补齐：仅临时实例，在 8s 测试挂起阈值下无按键自动显示 Running→Suspended、统计刷新、↑↓、Tab 过滤、Enter 详情、Esc 返回通过；Shift+K/D 均默认 Cancel，直接回车取消，显式确认 kill 回 idle 保留历史，delete 移除实例及对应目录。两种操作均未新增模型调用或完成/错误通知。将『隔离宿主操作验证』与『用户本人在当前会话面板确认』分开记录，前者通过，后者未确认。不要误标同步完成。文档保持精简，删去过期的『剩余按键待验』，勿提交。
+
+---
+
+用户回复“可以，进入发布准备阶段吧”，接受面板验收结果并授权进入分发同步。请现在只在 docs/tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md 勾选用户确认项并简要注明用户确认进入发布准备，不要虚构用户具体按了哪些键。其余保持 doing，待我另行告知同步/打包结果。勿提交。
+
+---
+
+用户授权进入发布准备阶段，验收已确认。先 codegraph_explore 再实际修改。仅负责 assets/.pi/extensions/subagent/、assets/.pi/agents/、assets/.pi/skills/（含 workflow）、package.json、package-lock.json、pnpm-lock.yaml（若适用）、assets/.pi/assets-version.txt。将上述三个目录的项目本地当前新版同步进分发目录。保留已定稿的新版英文 prompt、group/SubagentModel，不保留旧 tools/tools_deny；worker 需支持同伴交接，archivist 分发版不要带本仓库专属 assets 边界；任何其它项目专属内容（尤其 .pi/.pisquad、配置、敏感信息、用户会话、运行时文件）绝不可复制。核对新版仅 4+2 工具、/subagents、异步和 endTurn 及 skills 语义。版本按破坏性接口更新为 0.4.0 候选版，CLI 与 assets 对齐但不要发布、推送、打 tag、提交或触发 setup，保留安装器所加依赖，最小锁文件变动。尽快完成源同步并返回实际清单与差异；测试、文档、打包由他人负责，勿改。nvm+pnpm。
+
+---
+
+用户授权发布准备。先 codegraph_explore。负责 test/subagent/** 范围的测试适配，另一个人正在同步 root .pi/extensions/subagent 到 assets；从单工具 single/parallel/chain 升到新版异步 4+2 及面板，模板/公共 prompt 指引两侧一致。盘点旧分发接口测试，迁移到现行有价值的行为、保留 process tree/timeout/安全与生命周期等仍适用覆盖，退役已删除特性专用测试，不通过跳过/放宽断言或保留整套旧实现制造假绿。确保新提示词和角色校验、模板引导在分发端生效、真实工具注册及路径不依赖旧版；将容易漂移的分发一致性加入测试保障。尽量最小可维护的改动。不要动 install/upgrade 测试、生产代码或版本、README，其它 agent 负责。nvm+pnpm，跑相关测试。直接汇报清理了哪些测试、保留的覆盖和结果。不提交不发布。
+
+---
+
+用户确认进入发布准备。只修改中英文 README，统一为即将打包的 0.4.0（不要宣称已发布），assets 正在同步新版 4+2。移除本地/分发落差的说明和旧版模式介绍，整合 /subagents 快捷键和重载提示到正式功能，保留安装器 --model 改动。新增精简的 0.3.x→0.4.0 迁移提醒：旧 subagent 单工具调用不再支持、更新 workflow/agents 防止 Keep 旧模板、权限从 tools/tools_deny 转角色提示非强制隔离、usage/cost 旧字段变化，已有模型保留、升级后完成任务再 /reload。基于源码准确、易读，不要引入未经实证要求。仅 README.md 与 README.zh.md，不发布、不提交。
+
+---
+
+用户确认进入发布准备，当前 CLI 和 assets 将同步 0.4.0，新版 4+2 及 /subagents、安装器 model 和角色英文提示词。仅修改 docs/，暂不要改 docs/current-state.md、docs/tasks/subagent-lifecycle/06*、docs/conventions/release-verification.md（另有人处理）。以现有文档为依据，准备明确标注『0.4.0 待发布』的发布说明草稿，不把未发布写成已发布事实，最好单独 docs/ 内 release-notes 草稿并从合适的现有索引导航或写入现有未发布区；遵守仓库惯例，若文件名要用日期先命令核对。涵盖给用户的升级迁移和风险（旧单工具/usage/timeouts、模板权限变化、模型保留、重新加载语义）。更新架构/需求等现行说明中『仅本地/未同步 assets』和过时约定，保持历史记录与已发布版本事实，简洁，勿扩大范围。避免死链接。不提交。
+
+---
+
+用户授权发布准备。先 codegraph_explore。仅负责 test/ 中除 test/subagent/** 外的自动化测试：0.4.0 发布准备将新版 .pi/extensions/subagent/ 同步至 assets，移除旧 usage/transcript 模块、旧单工具。更新 install 与 upgrade 的 manifest L4 断言（含 0.3.2 旧能力断言）到新接口，尽可能实际导入安装/升级后的入口并验证父侧4工具子侧2工具、/subagents、重要语义/默认模型/保留模型等，覆盖升级旧模板和新包字节可用，保持生产清单单一来源，避免弱化测试，不能用 skip/简单删除。安装器已有未提交改动要保留。检查其他测试中是否仍有旧版本假设。nvm+pnpm 定向验证，勿动源文件/版本/docs、不提交不发布。汇报结果。
+
+---
+
+发布准备开始，请准备最终 0.4.0 真实 npm 候选包的隔离验收，稍后将另行通知开始最终打包。先 codegraph_explore 并参考 docs/conventions/release-verification.md。请确认如何使用 nvm+pnpm 管理环境，产出实际 npm pack (离线) 可安装 tarball，供从 0.3.2 升级、全新安装以及真实 Pi 模拟模型验证，并把工作树外的最终包放在 /mnt/data 下供用户下载。先准备脚本/预演，只在临时目录，保留并隔离用户当前更改，勿读取会话或凭据，勿发外部消息、联网发布、推送、写入项目或 Entire setup。核验包清单（无源码或本地 .pi/.pisquad 等敏感路径）、版本/依赖、加载所有核心扩展，4+2、面板及角色与新模板指引。你之前的脚本为旧版，注意调整。先结束本轮回报准备好，待我通知再做最终包。
+
+---
+
+为发布准备，先 codegraph_explore。nvm+pnpm 检查已有 17 条宽类型诊断中 test/upgrade/decision-defaults.test.ts 和 test/upgrade/diff-display.test.ts 的历史 12 条是否可用小且正确的测试桩类型调整消除；若确认，实际修复这些文件的类型问题（保留之前所有安装器修改，包括 diff -u 参数处理），不能删测试、降低断言、ts-ignore 或宽泛 as any。另只读确认 .pi/extensions/entire/index.ts 的一条是否与发布物相关，先不改它，简述。不要改 test/upgrade 其他文件（并行有人负责 manifest 和其它测试），不要动版本、TS 配置或产品逻辑。不提交。小范围验证后简答。
+
+---
+
+下一步请只更新 docs/conventions/release-verification.md 中已过时的发布验收口径。保留打包→解包→安装→加载、单一清单来源等原则和 0.3.2 历史背景，旧版固定符号 cost.total 等断言不适用 0.4.0，当前应检查分发扩展真实加载后主侧四工具、子侧两工具、面板、模板、升级保留模型和权限从 prompt 约束等。简洁删减重复过时说明；尚未完成的验证不要宣称完成。不要改其他文件、不提交。
+
+---
+
+请去掉两份 README 中临时性措辞如 'which is still being packaged'，换成发布前后都成立的版本范围说明（例如 “The `/subagents` panel requires PiSquad 0.4.0 or later.”/“`/subagents` 面板需要 PiSquad 0.4.0 或更高版本。”）。不要宣称发布。不改其他文件。
+
+---
+
+现在工作树 assets/.pi 已升级至 0.4.0。请在独立临时副本用真实 Pi 和本地 mock provider 验证「安装到新项目的」新版 assets 入口可导入启动，保留 skills:project-docs 的真实路径，模型覆盖使用临时 mock，验证主 4 工具 + /subagents、子 2 工具及模型实际收到的新模板+通用指引+同伴能力，确保新资产单独安装不缺依赖（不能依赖工程外 node_modules 暗中补齐）。可复制当前工作树 assets 或 temp CLI install，勿动仓库，务必隔离真实配置和会话、不要发布。简短报告阻塞或实际通过范围。
+
+---
+
+已核实分发同步，12 个 assets/.pi/extensions/subagent 文件与本地逐字节一致、skills 一致、五个角色的 model/skills 一致、权限字段已去除，只有 archivist 保留通用 docs-only 规则不发本仓库资产例外；4+2 工具、/subagents、共用指引、endTurn 均齐备，版本 CLI 与 payload 均已改为 0.4.0 待发布。请在 docs/tasks/subagent-lifecycle/06* 勾同步与核对项、替换已过期现行状态；docs/current-state.md 更新最新进度 0.4.0 准备中，保留 0.3.2 是最新已发布的区别。任务保持 doing 等我告知打包和全量结果。勿提交。
+
+---
+
+先 codegraph_explore，审查实际工作区准备发布的 0.4.0 包的分发内容和双语 README。针对从旧版 0.3.2 upgrade 时原模板保留/覆盖策略和权限来源、`--model` 作用域、同伴规则、/subagents 的文档是否准确、可能误导用户的实际不兼容，检查 assets 和 root 源的一致性与本地专有文件误发。只读，不跑构建，不改文件。请仅回报影响发布的事实问题或简洁通过，忽略仅风格偏好与未跟踪文件本身。
+
+---
+
+发布复审指出 README.md 与 README.zh.md:135-143 Agents 表仍有 Tools / 工具白名单列，:22 仍宣称限定权限。请两份全文核实并修正，角色表列职责/工作范围而非工具白名单，明确 0.4.0 对所有角色提供同一工具集，角色提示词约束行为，没有宿主强制隔离；保留旧模板也不会让旧 tools/tools_deny 字段生效。保持简明，检查全篇，不改其余文件。
+
+---
+
+发布兼容性审查：HEAD 的默认入口 `pisquad .` 曾能安装到 cwd，安装器 routeArgv 现在报 unknown command '.'。请在 src/main.ts 做最小兼容修正及 test/install/agent-model.test.ts 对应 CLI 测试，仅支持该常用 `pisquad .` 当前目录用法，仍对未知命令和非 . 的孤立路径明确报错，保留 upgrade/version 不接受 --model 等行为，无需扩大其它入口。若已有硬性约定冲突先反馈，否则请实际修正。nvm+pnpm 定向验证。勿提交。
+
+---
+
+先暂停编辑；项目 docs/current-state.md 刚变成分发空模板。请确认是否你操作写入、是否有改前文本副本，直接回答。不要自行修复或再改。
+
+---
+
+紧急：一次误运行旧版安装器令项目 docs/ 下与 assets/docs 同名的导航文件变成空白骨架。你刚才完成的文件有 docs/README.md、docs/architecture/overview.md，请负责恢复项目 docs/ 这些受误覆盖的文件。做法：先备份 docs/ 至安全临时目录，确认 git 与时间、跟 assets/docs 对比受影响文件清单；本次误操作前 docs/architecture/decisions/README.md、docs/conventions/README.md、docs/prds/README.md 与仓库 HEAD 一致，请在确认是模板覆盖后按 HEAD 精确恢复这三份；docs/README.md、docs/architecture/overview.md 同样只在确认误覆盖后按 HEAD 恢复并重新应用你刚做的同步说明（优先临时备份副本如有）；docs/current-state.md 留给 47 处理。其它未受损文件包括非跟踪草稿不要覆盖。再次扫 wikilink、仔细排查是否还有其他误覆盖；不要做 git reset、不要全局恢复、不要提交。不动 .pi 或安装器。
+
+---
+
+请立即如实确认刚才审查 pisquad . 行为期间，是否在 /workspace/PiSquad 的 cwd 执行过旧版安装器或 git archive 的 dist/bin.js，可能使用 `pisquad .`，以及有无其它会落盘的行为。当前根 .pi 和 docs 发现误覆盖，需恢复。不要执行任何更多测试，勿自行改动，直接报告刚才实际命令和目录即可。
+
+---
+
+README 是分发用户说明，archivist 角色应该准确按照 assets/.pi/agents/archivist.md 的限制只维护 docs/。请删除 README.md 与 README.zh.md 的 archivist 行中本地 .pi 的专属 assets 例外。只编辑这两份 README，不跑安装或测试，直接简答。
+
+---
+
+先 codegraph_explore。负责 src/main.ts 和 test/install/agent-model.test.ts，仅核实并完成极小范围的兼容修复。0.3.2 用户可用 pisquad . 装到当前目录，0.4.0 的新 routeArgv 应仍允许这个快捷方式，保留明确拒绝未知命令、拒绝位置参数误装到 cwd、upgrade --model 和 --model x upgrade 拒绝等语义。先确认先前 worker 未完成情况，保留所有未提交的安装器工作。关键：不允许在真实仓库 cwd 运行任何安装或构建测试，不运行全局 pisquad，不在 shell 双引号中写反引号或任何命令替换。只执行 read/edit 源与测试。验证时先建立自有临时项目副本（不含运行状态或用户数据），确认 cwd、测试写入的目标都在 /tmp 自有副本后，才用 nvm+pnpm 在临时副本运行测试。避免访问任何用户配置/凭据、不要提交/发布。简短返回结果。
+
+---
+
+宽类型检查仅剩 .pi/extensions/entire/index.ts:98。请核对当前真实 Pi BeforeAgentStartEvent 类型及语义、与新版自定义 follow-up 消息的关联，并做最小必要的安全类型收窄（标准 prompt 路径保留、custom 无 prompt 不传 undefined，保持已支持的 hook 行为，不夹带新功能），如 assets 对应模块也有同一问题则两侧一致改动，注意必须与原意一致。不要绕过断言。若实为单纯环境差异无安全修法则先简报。用 nvm + pnpm，在独立隔离临时副本验证，禁止运行真实 Entire setup/认证、安装到仓库、改动用户配置。如有涉及测试用 mock 即可。回报 ASAP 以冻结候选资产。
+
+---
+
+请独立做简短只读审查。先 codegraph_explore 后查本次 test/subagent/ 的主要变化（旧 0.3.2 单工具退休，新 0.4.0 4+2 实现），关注删除的测试中超时、进程树、历史/无重复通知等仍适用的场景是否保留，避免仅 grep 文案或弱化断言。有具体问题只报关键路径+触发后果。未跟踪文件属于预期，不要当缺陷。务必纯只读，严禁在仓库执行任何测试、安装器或 shell 反引号命令替换，勿读会话或敏感信息。没有真实阻塞点就简短答复。
+
+---
+
+请进一步验证 Pi 1.5.0 正常用户路径：独立临时目录真实 Pi PTY 在首次打开项目时选择仅此项目持久 trust（不得全局 always），核实 spawned 子程序是否有 peer 工具；对比 trust once / --approve 等（如有），核实 Pi 是否明确向子进程自动传递项目级授权、能否安全选择只加载经过授权的子扩展的方案。不要改任何真实宿主配置与源码，勿绕过信任。报告精确界面文本和用户可执行步骤，便于写文档。
+
+---
+
+只读，先 codegraph_explore。查已安装 Pi 1.5.0 公开源码/帮助（不得查看用户配置或凭据），确认首次打开项目有关 trust 的菜单、一次信任与持久信任语义、headless 子 Pi 加载项目扩展条件。父会话已加载项目 .pi/extensions/subagent 后启动 cwd 相同的子会话，是否有官方安全方法仅授权相同已可信项目、怎样避免丢失 peer 工具。禁止建议绕过权限、全局放行、盲传 --approve 或动用户配置。给最小建议和证据，不碰文件。
+
+---
+
+最后请补齐 test/subagent/idle-watchdog.e2e.test.ts 两个审查项。1. 新场景中子进程在 resume 后保持静默直到同一实例第二次 suspended，验证每次只通知一次，随后 kill 清理。2. 每场景有超时与 fail-safe 清理，仅清理由该测试拥有并确认过身份的 fixture 进程/进程组，含跨会话子孙，不能误杀用户、其他用例、其他并行运行，不允许按全局 grep 做宽泛 kill。确保测试超时不会造成冻结进程遗留。检查此前 distribution-consistency.test.ts 确实不再允许 assets tools/tools_deny。nvm+pnpm 在隔离临时副本中定向测，不跑全量不改产品代码，不提交。简报。
+
+---
+
+请仅核对 tsconfig.test.json 的 TS5097 是否实为此次新增，指出具体文件、原因。如本轮新引入，限仅改受影响的新增 test 文件加载方式避免依赖 config 扩权或 TS 忽略，在临时副本定向验证。若是已有问题且无法简单修，给我实际证据。不再更改任何分发源文件。无需跑全量。
+
+---
+
+请最后精简检查 docs/release-notes-0.4.0-draft.md：1. 迁移时提到的 .pi/agents 与 docs 的交互区还包括 .pi/skills，补上。2. 新增一条简短作用范围，独立 Pi 1.5.0 项目需用户确认可信后选择仅该项目的 Trust 持久信任，session only 的子程序可能不加载 peer tools；不用全局 always。3. 新版安装默认 group/SubagentModel，endTurn: true 是仅交接且同批成功/无待处理消息时才静默结束。请保持短，避免使用内部验收代码、草稿未发布。其他文件不改。
+
+---
+
+现在进入最终打包准备：请先只读检查工作树的中英文 README 是否包含 Trust (this session only) 文字（同伴正在更新）。如果没有，做完准备后告知，不要打包。如有，启动正式候选打包，从当前最新工作树原样 stage，禁止使用此前 precheck 旧副本。严格自有临时副本、隔离环境，nvm+pnpm，真实 npm pack、安装、入口加载、校验最终 .tgz 与当前 payload 和 README 逐字节一致。确保 tar 仅含预期文件，不含运行时数据、密钥、node_modules，CTA 版本 0.4.0，--model、pisquad .、四加二、/subagents、新项目加载。挂载路径 /mnt/data/nicklin-pisquad-0.4.0.tgz 以及 .tgz.sha256 放最终 tgz 的校验文件（sha256sum -c 支持的相对路径格式）。告知最终路径与 sha256。勿发布/推送/提交，不触真实用户配置或在仓库执行安装。中途不跑全量单测，另有专人负责。如果 README 尚未就绪请直接回复我。
+
+---
+
+先 codegraph_explore。请在独立临时副本进行最终 0.4.0 验收准备：nvm + pnpm，复制仓库当前 src、assets、test、.pi/agents、.pi/extensions、.pi/skills、README、docs、必要构建内容到自有 mktemp 临时目录，排除隐私配置、运行数据、不要复制真实会话；必须确保执行任何安装/构建/测试的 pwd 及目标都在临时目录，勿使用 shell 双引号包反引号。勿发布、改项目或用户配置。当前还有一个新测试 (idle-watchdog 重新冻结) 正在增加。先构建、检查并执行初始全量 pnpm test 和类型检查（tsconfig.json、test、test-runtime），留下可刷新脚本，若你结束前上游测试已刷新可在最新副本重跑一次，以最终同步版本给结果。若有具体失败则给证据。先跑实际验证不要轮询。完成直接简报，禁止提交。
+
+---
+
+请据 docs/release-notes-0.4.0-draft.md 制作用户可下载的独立 Markdown `/mnt/data/PiSquad-0.4.0-release-notes.zh.md`。不改仓库。简洁自然中文、标为候选版本未发布，去掉 repo 内部 wikilink/任务/草稿流转历史，给出解压不必要的候选包本地试用命令（文件 `nicklin-pisquad-0.4.0.tgz`，例如在空临时目录用 `pnpm add <tgz绝对路径>` 后执行 `pnpm exec pisquad install --yes --model ... <另一个新项目绝对路径>`；升级测试请用 `upgrade --no-self` 避免访问远端）。强调目标目录，已有项目优先备份、保留模型、合并 workflow 与模板、慎用 --prune、权限变更、项目级 Trust、/subagents 快捷键和重载风险。无需执行命令，仅写这份文件。回答简短。
+
+---
+
+只修改交付文件 /mnt/data/PiSquad-0.4.0-release-notes.zh.md，删掉“也不需要联网安装”（pnpm 若没缓存仍会拉依赖）和最新 npm 版本绝对断言。试用示例采用 `PREFIX=$(mktemp -d)` 与 `TARGET=$(mktemp -d)`、`pnpm --dir "$PREFIX" add /绝对路径/nicklin-pisquad-0.4.0.tgz`，`pnpm --dir "$PREFIX" exec pisquad version`、`pnpm --dir "$PREFIX" exec pisquad install --yes --model group/SubagentModel "$TARGET"`，说明试用目标目录。升级示例先 --no-self --dry-run 再 --no-self，两条都去掉 --yes，明确在交互终端审查改动，--yes 或无 tty 将自动采用新版并备份。提醒 --prune 也可能删自建角色。通篇中文可读精炼、少用分号、不要重复用量或双解，不变其它文件。不要实际运行任何命令示例。
+
+---
+
+现在请使用最终真实候选包 /mnt/data/nicklin-pisquad-0.4.0.tgz，先确认 SHA256 0112d70398d3fa4adbe3a605c9737317d12d98812fc7d55f3c0385afa212ee7b ，在独立隔离 mktemp 目标中过一次 pnpm add tarball 和 CLI install --yes 后的真实 Pi 1.5.0 + 本地 mock provider 测试。必须只给受控实验项目持久 Trust，不放宽全局权限，不用手动 -e，不改真实用户配置。核实实际安装的扩展主/子 4+2 和 /subagents、真实子回流、技能路径均可用。不要在仓库内运行任何安装或修改命令。简报结果。
+
+---
+
+你说的基线 24 包括本轮新增的 agent-guidance、idle-watchdog.e2e、dispatch，不能算全是旧问题。请先查 test/TS 配置和脚本的真实使用，nvm+pnpm，仅隔离 /tmp 中跑相关检查。若 tsconfig.test.json 用于 noEmit 类型检查或 tsx 运行，最小调整该测试配置 `allowImportingTsExtensions: true` 与项目实际 .ts 引用和 runtime 配置一致，确保 noEmit 适用，不关闭严格检查、不排除任何文件，不影响生产构建；用静态导入恢复新增的 entire 测试类型安全。若配置用于真实 emit，选择兼容 TS 版本的方案或告知我，不要大规模改测试；三套配置都要实际验证。不要改任何进入 npm 包的源文件或依赖。
+
+---
+
+请收尾准备验收文档更新。只更新 docs/tasks/subagent-lifecycle/06* 与 docs/current-state.md 现有项，保持 doing，待我最后给出完整验证再完成。当前证据：正式候选包 @nicklin/pisquad@0.4.0 202059 字节，SHA256 0112d70398d3fa4adbe3a605c9737317d12d98812fc7d55f3c0385afa212ee7b，解包 45 文件，CLI 与资源 0.4.0，npm 未包含的 .gitignore 两文件由正常 CLI install 补齐，模板/技能/扩展已经同步。请整理文档，自动化旧 247 项/17 错误标注历史或替换为“最终验证见下”。勿重复设置发布状态，不写未经证实结果，不写入旧项目状态，不改包文件。不要提交。
+
+---
+
+最终源已冻结，tsconfig.test.json、watchdog、entire 测试均已就绪。请立即用你之前的临时隔离脚本刷新并完成最后一次验证。仅白名单文件复制，勿读真实会话/配置或在仓库运行测试；确认副本命中新版 tsconfig.test.json + 再次挂起用例，真实 pnpm build 与三套 tsc 均跑，跑全量（建议串行，包含 377 左右测试）；核对产物包内的 src 构建 dist/bin.js 与 assets、README、package.json 是否与交付 /mnt/data/nicklin-pisquad-0.4.0.tgz 一致（两份 npm 默认忽略的 .gitignore 除外，必要时按内容诊断）。既往基线对比已完成无需重复。简报最终结果、不要改项目。
+
+---
+
+请最终收尾。仅编辑 docs/tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md 和 docs/current-state.md，任务06 标 done（任务目标是重载、同步与打包验收已完成，尚未发布），更新最终验证：pnpm frozen lock + tsup 通过、三套 tsconfig.json/tsconfig.test.json/tsconfig.test-runtime.json 全部零错误，最终隔离串行 377/377、66 套件、0跳过，含再次挂起测试和 Entire 合成钩子；较早并发一次 endTurn 回唤超时，定向及串行通过。候选 tgz 45 文件与独立构建 SHA256 逐项一致、真实宿主和 92 项升级数据已记。替换过时未回/待同步文字和旧 247/17 现行诊断；保留历史上下文，确保没有误写已发布、推送、提交。只访问上述文档，不触其它文件；完成用一句话回报。
+
+---
+
+用户明确要求先 git commit。我已核对 git status --short --untracked-files=all，当前 main 上所有列出的 82 个改动均为本次已通过验收的 0.4.0 工作，之前暂存区为空。请只执行一次 git commit：使用 git add -A -- .pi/agents .pi/extensions/entire/index.ts .pi/extensions/subagent/runner.ts .pi/extensions/subagent/prompt.ts .pi/skills/workflow/orchestration.md README.md README.zh.md assets/.pi/agents assets/.pi/assets-version.txt assets/.pi/extensions/entire/index.ts assets/.pi/extensions/subagent assets/.pi/skills/workflow docs package-lock.json package.json pnpm-lock.yaml src test tsconfig.test.json，核验 git diff --cached --name-status 和 git diff --cached --check 确保只含预期内容、不含凭据、会话/状态或临时文件。如有新文件尾空白则最小修复，但不改任何包内文件；如影响已验包内容先反馈。提交标题 'feat!: 准备 PiSquad 0.4.0，支持异步子 Agent、管理面板和安装时选择模型'，正文简述不兼容升级说明与模型保留、角色提示词、自动化。务必单引号或安全机制避免反引号等命令替换。使用正常钩子，不手动建 checkpoint。仅操作 git，不调用任何安装器/发布/标签/推送/外部命令，不读取用户配置或会话。完成后简短回报提交哈希、文件数、工作区状态和 Entire-Checkpoint。
+
+---
+
+用户要求开始正式发布准备，实际发布尚未授权。请只在 /tmp 自有 mktemp 隔离 cwd 里 nvm + pnpm（npm CLI 仅用于标准 npm 注册表只读和 npm publish --dry-run 的操作），用干净 HOME 和空 userconfig、无用户凭据环境，不读取/列举宿主配置或 token、不写仓库。先对 /mnt/data/nicklin-pisquad-0.4.0.tgz 核实 sha256=0112d70398d3fa4adbe3a605c9737317d12d98812fc7d55f3c0385afa212ee7b，隔离临时目录执行 npm publish --dry-run --ignore-scripts --offline --access public --tag latest --json <tgz绝对路径> 模拟打包发布（命令必须带 --dry-run 且 --offline；若离线模式不支持则只报告，严禁实际发布或联网写入）。另用公开 npm Registry 的只读 GET（https://registry.npmjs.org/@nicklin%2fpisquad 或 pnpm view，网络超时控制 15s）核实当前 latest、是否存在 0.4.0、dist-tags；网络受限如实说明，不做身份检查。简短直报结果。不要打标签、提交、推送或执行安装器。
+
+---
+
+只做简短的只读核查本仓库 pre-push hooks 与 Entire CLI 行为。用户批准推送 main 和尝试 npm 发布，不应把包含敏感会话的 AI checkpoint 作为额外分支上传。先 codegraph_explore，能检查 git hook 中的程序行为但不读任何凭据/会话记录/敏感配置。按用户要求先在 repo 执行 entire agent-help，相关 command 按 help 下钻，不用任何 setup/破坏命令，不手动创建 checkpoint。检查是否有 pre-push hook 会额外自动同步 Entire 历史，以及能否通过只限制该次推送或纯 Git 专用副本只推 main/tag（不改配置，不绕过其他保护），给简短证据。不要实际 push 或改动。
+
+---
+
+用户已要求尝试发布 @nicklin/pisquad@0.4.0。此时你仅做身份及远端预检，不发布。使用 nvm + pnpm（npm 官方 CLI 用于 npm whoami），通过 npm whoami --registry=https://registry.npmjs.org/ 查询沙箱当前是否具备既有 npm 登录态，允许 CLI 使用已配置身份，严禁读取/输出任何 auth 文件、token 值、环境变量清单、用户目录或凭据、日志；stdout 最多返回账号名和错误代号/安全提示。通过 npm 官方 registry 的 pnpm view 验证目标版本未占用及 dist-tag latest。如已登录，可只读查询 npm owner ls @nicklin/pisquad --registry=https://registry.npmjs.org/ 的账号是否有权限（别输出邮箱）。只做安全预检，勿启动登录、setup、修改配置、发布、推送或安装。使用 nvm + pnpm；超时及时返回。简短直接回主会话。
+
+---
+
+用户明确要求实际 push 并尝试发布，已认可前文计划中的版本标签。请现在负责真实 Git 推送，不跑 npm。先 entire agent-help，相关子命令先按用户要求查 agent-help；不要手动创建 checkpoint，不启用/禁用/清理任何配置。main HEAD 必须 002aa997af94a7c2c5786734615f704d52158b54、干净。远端仅允许更新 origin main 和 v0.4.0，普通快进，禁止 force，不得上传 Entire Checkpoint 额外分支（历史会话含环境信息）。查 git pre-push 是否存在或仅是 Entire 自动备份钩子，保持非 Entire 保护。若 pre-push 会自动推送会话，则从自有 mktemp 临时全新单分支 Git 副本或临时 Git 仓库仅 fetch 已核定 main 提交和本地 annotated tag 的对象后用相同 origin URL 推这两个 ref，不读任何 checkpoint、隐私信息或配置。避免无关 refs 和全局设置，不触发 Entire setup。SSH 已验证：用 curl -q -fsS https://api.github.com/meta | jq -er '.ssh_keys[] | select(startswith("ssh-ed25519 "))' 提取 GitHub 官方公钥，ssh-keygen -lf - 验证 SHA256:REDACTED ，将验证过的这条公钥写入自有临时 known_hosts，主机列必须包含 github.com,[ssh.github.com]:443,ssh.github.com 。GIT_SSH_COMMAND 用 ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UpdateHostKeys=no -o UserKnownHostsFile=上述自有临时文件。绝对不要覆盖或修改真实用户 trust/ssh 文件，不读密钥或列举用户目录，不输出任何环境变量、认证信息，bash 字符串不要反引号替换。确认远端 main 可快进且 tag v0.4.0 不冲突；创建本地带注释标签 v0.4.0 (message 'PiSquad 0.4.0') 指向该提交，git push --atomic --no-follow-tags origin refs/heads/main:refs/heads/main refs/tags/v0.4.0:refs/tags/v0.4.0，核对远端 main 及标签解引用后 SHA 必须一致。若用临时副本，完成后同步本地 refs/remotes/origin/main（git fetch --no-tags origin main，不修改工作树）。不要更改提交、不要触碰 npm，任务完成简短直接回报。遇到真实冲突不要强行覆盖。
+
+---
+
+现在用户明确已授权实际尝试发布。请先检查 git -C /workspace/PiSquad rev-parse refs/remotes/origin/main 与 v0.4.0^{} 是否均为 002aa997af94a7c2c5786734615f704d52158b54。如果还没推完请不要轮询，先结束回我等待通知。如果均一致则从 /mnt/data 运行正式 npm 发布尝试：nvm 环境用官方 npm CLI，不更改配置，不读取凭据/环境变量或用户目录；确保 /mnt/data/nicklin-pisquad-0.4.0.tgz SHA256 0112d70398d3fa4adbe3a605c9737317d12d98812fc7d55f3c0385afa212ee7b，远端版本仍未占用，包名 @nicklin/pisquad@0.4.0。仅该 tgz，命令 npm publish ./nicklin-pisquad-0.4.0.tgz --ignore-scripts --registry=https://registry.npmjs.org/ --access public --tag latest，非交互且只尝试一次，无身份或 OTP 停止并简报，不要自行登录；严禁打印敏感日志或任何令牌、凭据。随后从官方 Registry GET 复查版本与 latest，若成功比对 integrity/shasum。只操作 npm，不动 Git、不写仓库、不重新打包。
+
+---
+
+用户已明确授权现在重试真实 npm 发布一次。主会话已核验 npm whoami 为 nicklin、版本仍空闲、Git main 和 v0.4.0 均已推送且指向 002aa997af94a7c2c5786734615f704d52158b54。你是唯一的发布执行者。用 nvm use 22、npm 官方 CLI，在 /mnt/data 执行，切勿读取或输出任何配置、凭据、环境清单、认证文件/日志，不得自行登录、更改配置或接触用户会话。核验 tgz sha256=0112d70398d3fa4adbe3a605c9737317d12d98812fc7d55f3c0385afa212ee7b、npm whoami --registry=https://registry.npmjs.org/ 为 nicklin，npm owner ls @nicklin/pisquad --registry=https://registry.npmjs.org/ 仅核对用户名不要打印邮箱，以及官方 GET @nicklin%2fpisquad 仍无 0.4.0。通过后实际执行一次 npm publish ./nicklin-pisquad-0.4.0.tgz --ignore-scripts --registry=https://registry.npmjs.org/ --access public --tag latest --loglevel=error （非交互，stdin /dev/null，不得重试或重复发布）；必须完整捕获退出状态和 npm 错误代码/安全错误原因，禁止 head 截断，不能输出凭据。若需要 OTP 或二次认证，停止报告，勿索要明文验证码。事后直接查 npm 官方源 GET 确认 latest、0.4.0 与 SHA1=7fbfc4d94eac182ee5158170bc0e841bee1e5c4f，若还未可见如实说明。只发布这个已验收 tgz，不重打包，不改 Git，不操作其他包。请直接尽快回主会话最简结果。
+
+---
+
+用户已完成官方 npm 登录，另一个 agent 正在独占执行一次正式发布，你绝对不能发布。准备发布后独立核验：只读向官方 https://registry.npmjs.org/@nicklin%2fpisquad 发一次请求，如果已存在 0.4.0，核对 latest、dist.shasum 为 7fbfc4d94eac182ee5158170bc0e841bee1e5c4f，安全限定同官方域下载并比对 SHA256=0112d70398d3fa4adbe3a605c9737317d12d98812fc7d55f3c0385afa212ee7b。相符则用 nvm+pnpm 在全新隔离的临时目录下（临时 HOME，显式官方 registry，不引入真实配置凭据，不操作真实用户环境或访问任何真实用户目录/会话）从官方 registry 安装 @nicklin/pisquad@0.4.0，实际运行候选 CLI version + install --yes <新的临时项目绝对路径> 检查五模板和新扩展，所有命令从一开始就切换到自己的 /tmp 临时副本运行，不能在工作树 cwd 执行安装。若版本尚未出现，不要轮询、不要使用凭据，简要告知我即可。不要改项目或推送。
+
+---
+
+用户确认已经在 npm 发布 0.4.0。请立即执行此前约定的发布后实证链。只读官方 registry GET（如缓存短时过旧可查精确版本接口），核实 latest、time、dist。匿名下载官方 HTTPS tarball 与候选 /mnt/data/nicklin-pisquad-0.4.0.tgz 逐字节 cmp、sha1/sha256/integrity。若一致则在全新自有 mktemp 临时目录用 nvm + pnpm 显式官方 registry 安装 @nicklin/pisquad@0.4.0，运行 version 与 install --yes <另一个新临时项目的绝对路径> 确认模板和新版扩展落盘。所有命令从一开始就在 /tmp 工作，使用隔离 HOME、临时空 npmrc 和临时 store，绝不读取真实凭据/配置/会话，不在项目内执行任何安装命令。不发布、不提交、不推送。回报实际证据和限制，不含私密数据。
+
+---
+
+已通过 npm 官方源直连确认 @nicklin/pisquad@0.4.0 发布成功，发布时间 UTC 2026-12-30T02:12:38.408Z，latest=0.4.0，官方 SHA1 7fbfc4d94eac182ee5158170bc0e841bee1e5c4f 和 integrity 与候选相符。此前约定发布完成后更新发布历史和看板。请先用命令 date 核对当前日期，然后仅在 docs/ 做发布收尾：将 docs/release-notes-0.4.0-draft.md 的用户有用内容精简并入 docs/release-history.md 0.4.0 条目，再移除草稿和所有失效链接；更新 docs/current-state.md，以及 docs/README.md、架构/需求/任务等当前说明中待发布、最新已发布仍0.3.2等已过时表述，避免覆盖真实历史。版号 0.4.0、commit 002aa99、标签 v0.4.0，安装器选择模型、异步工具和面板、角色权限变动，保留发布前候选包 92 项和 377 项验收记录。新的正式包下载和安装还在核验，先不要宣称发布后安装通过，稍后再给你结果。仅限 docs/，用已有文档路径，避免搜索任何 .pi 用户数据和环境，不提交、不推送、不发布。简短回报并验证 wikilink。
+
+---
+
+正式版本已发布、可下载且已校验。请只执行隔离的正式版安装验证，限定自建临时目录。请在一个 bash 调用中先 cd /tmp 然后启动 env -i 干净环境（PATH 只用 /usr/local/nvm/versions/node/v22.23.1/bin:/usr/bin:/bin，nvm 已安装，pnpm 已可用，HOME 为自建 mktemp），NO_PROXY=registry.npmjs.org。自建前缀与项目两个新目录，使用 pnpm --dir "$PREFIX" add @nicklin/pisquad@0.4.0 --registry=https://registry.npmjs.org/ --store-dir "$HOME/store"，pnpm --dir "$PREFIX" exec pisquad version 与 pnpm --dir "$PREFIX" exec pisquad install --yes "$TARGET"。检查 $TARGET/.pi/agents 数量、$TARGET/.pi/extensions/subagent/peer.ts 和 panel.ts、$TARGET/.pi/skills/workflow/SKILL.md。为保障隔离，不读/写任何宿主目录包括 /root，绝对不要列出、检查任何环境/用户目录或配置，勿在工作区执行安装，勿用本地候选包代替。不需要检查 git 或调用其他工具，只需回复这个命令的结果。
+
+---
+
+请立刻收尾，无需额外调研。仅 docs/release-history.md、docs/current-state.md、此前已改的 docs/tasks/subagent-lifecycle/06* 中确有待报内容才改。正式发布后全新安装验证通过：在空临时 HOME、独立 store 和全新项目，用 pnpm 显式 registry.npmjs.org 下载 @nicklin/pisquad@0.4.0（不是本地 tgz），pisquad version 返回 pisquad 0.4.0 (assets 0.4.0)，install --yes core 正常、5 个角色、默认 group/SubagentModel、12 个扩展文件含 peer.ts/panel.ts、workflow 齐备。更新正式结果，去掉待报/待验证和重复行，避免不实的『成果全丢』表述，标明发布后仅验证 core 安装。清理指向已归档草稿的链接，检查 docs 内链接。仅操作 docs，禁止查看用户目录或任何其它路径。不要提交或推送，立即简答。
+
+---
+
+用户已明确要求「收尾文档也提交并推送」。请直接完成这次文档 commit 和 push main。沿用你前面成功的 SSH 临时 known_hosts、安全验证 GitHub 公钥 + 临时单分支 Git 副本推送流程，仅推 main，严禁推标签/额外会话分支。已核实当前 main=origin/main=v0.4.0^{}=002aa997af94a7c2c5786734615f704d52158b54、暂存为空且只有 9 个 docs 变更。正常 git add -A -- docs/README.md docs/architecture/decisions/0005-subagent-lifecycle.md docs/architecture/overview.md docs/current-state.md docs/prds/subagent-lifecycle.md docs/release-history.md docs/release-notes-0.4.0-draft.md docs/tasks/pisquad-cli/01-package-scaffold.md docs/tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md，核实暂存仅上述 9 文件（含草稿删除），git diff --cached --check，正常钩子提交 'docs: 归档 0.4.0 发布说明与正式包验收结果'；不要手动创建 checkpoint。保持原仓库 Entire 配置与保护：使用临时 git bare 副本只取 main 的 Git 对象，向相同 origin 普通快进推送 git push --no-follow-tags origin refs/heads/main:refs/heads/main，禁止 force，避免 pre-push 额外同步 Entire，会话内容不能推送；推送成功后源码仓库 git fetch --no-tags origin main 刷新跟踪状态。若 SSH 公钥需要重新核对，仍按 GitHub 官方 API 对应 ED25519 指纹 SHA256:REDACTED。不要运行安装器或改包或任何其他文件，不要修改用户配置，不读取凭据和会话；先 entire agent-help，不执行 setup/破坏命令。请直接返回新 commit、远端 main、tag 指向、Entire checkpoint 分支是否未变、工作区状态。

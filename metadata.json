@@ -1,0 +1,55 @@
+{
+  "branch": "main",
+  "checkpoint_id": "be36116adb12",
+  "checkpoints_count": 19,
+  "cli_version": "0.12.2",
+  "files_touched": [
+    "docs/README.md",
+    "docs/architecture/decisions/0005-subagent-lifecycle.md",
+    "docs/architecture/overview.md",
+    "docs/current-state.md",
+    "docs/prds/subagent-lifecycle.md",
+    "docs/release-history.md",
+    "docs/release-notes-0.4.0-draft.md",
+    "docs/tasks/pisquad-cli/01-package-scaffold.md",
+    "docs/tasks/subagent-lifecycle/06-reload-verification-and-assets-sync.md"
+  ],
+  "redaction": {
+    "layers": {
+      "betterleaks": 1,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 1,
+      "credentialed_uri": 0,
+      "entropy": 65,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    },
+    "replacements": 63
+  },
+  "sessions": [
+    {
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "metadata": "/0/metadata.json",
+      "prompt": "/0/prompt.txt",
+      "transcript": "/0/full.jsonl"
+    },
+    {
+      "compact_transcript": "/1/transcript.jsonl",
+      "content_hash": "/1/content_hash.txt",
+      "metadata": "/1/metadata.json",
+      "prompt": "/1/prompt.txt",
+      "transcript": "/1/full.jsonl"
+    }
+  ],
+  "strategy": "manual-commit",
+  "token_usage": {
+    "api_call_count": 94,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 23141980,
+    "input_tokens": 59886,
+    "output_tokens": 28785
+  }
+}
