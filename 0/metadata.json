@@ -1,0 +1,60 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "d345e8e4e78b",
+  "session_id": "01a2b05d-44f7-7333-b023-8111c6d917fc",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-26T03:44:41.769105701Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/README.md",
+    "docs/architecture/decisions/0001-pisquad-cli.md",
+    "docs/conventions/release-verification.md",
+    "docs/current-state.md",
+    "docs/prds/pisquad-cli.md",
+    "docs/release-history.md",
+    "docs/tasks/pisquad-cli/01-package-scaffold.md",
+    "docs/tasks/pisquad-cli/02-bash-bootstrap.md",
+    "docs/tasks/pisquad-cli/03-cli-lib-foundation.md",
+    "docs/tasks/pisquad-cli/04-state-writer.md",
+    "docs/tasks/pisquad-cli/05-command-dispatch.md",
+    "docs/tasks/pisquad-cli/06-plugins-install.md",
+    "docs/tasks/pisquad-cli/07-install-command.md",
+    "docs/tasks/pisquad-cli/08-readme-basics.md",
+    "docs/tasks/pisquad-cli/09-diff-and-backup.md",
+    "docs/tasks/pisquad-cli/10-state-read-compare.md",
+    "docs/tasks/pisquad-cli/11-upgrade-command.md",
+    "docs/tasks/pisquad-cli/12-cli-self-update.md",
+    "docs/tasks/pisquad-cli/13-docs-sync.md",
+    "docs/tasks/pisquad-cli/14-e2e-and-publish.md",
+    "docs/tasks/pisquad-cli/15-interactive-upgrade.md"
+  ],
+  "agent": "Pi",
+  "model": "mainmodel",
+  "turn_id": "806804cacb0b",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 63804,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 435516,
+    "output_tokens": 5811,
+    "api_call_count": 14
+  },
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 1
+  }
+}
