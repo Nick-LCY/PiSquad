@@ -1,0 +1,26 @@
+{
+  "branch": "main",
+  "checkpoint_id": "8ca549c5451d",
+  "checkpoints_count": 10,
+  "cli_version": "0.8.42",
+  "files_touched": [
+    "pisquad"
+  ],
+  "sessions": [
+    {
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "metadata": "/0/metadata.json",
+      "prompt": "/0/prompt.txt",
+      "transcript": "/0/full.jsonl"
+    }
+  ],
+  "strategy": "manual-commit",
+  "token_usage": {
+    "api_call_count": 27,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 194560,
+    "input_tokens": 315883,
+    "output_tokens": 51088
+  }
+}
