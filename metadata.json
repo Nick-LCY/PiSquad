@@ -1,0 +1,30 @@
+{
+  "branch": "main",
+  "checkpoint_id": "813a8b5f5903",
+  "checkpoints_count": 3,
+  "cli_version": "0.9.0",
+  "files_touched": [
+    "docs/architecture/decisions/0003-interactive-upgrade.md",
+    "docs/current-state.md",
+    "src/commands/upgrade.ts",
+    "src/upgrade/decision.ts",
+    "test/upgrade/decision.test.ts"
+  ],
+  "sessions": [
+    {
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "metadata": "/0/metadata.json",
+      "prompt": "/0/prompt.txt",
+      "transcript": "/0/full.jsonl"
+    }
+  ],
+  "strategy": "manual-commit",
+  "token_usage": {
+    "api_call_count": 15,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 426368,
+    "input_tokens": 52246,
+    "output_tokens": 34582
+  }
+}
